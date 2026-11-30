@@ -600,7 +600,7 @@ function boot(){
     if(gate)gate.style.display="none";
     if(!started){started=true;writeProfile(u).then(function(){readyRes()});footer(u)}})}
 function footer(u){var f=h("div",{id:"fbfoot"});document.body.appendChild(f);
-  var line=h("div",{},["Signed in as "+(u.email||"")+" · ",h("button",{text:"Sign out",onclick:function(){if(confirm("Sign out of Silong Hub on this device?"))auth.signOut()}})]);f.appendChild(line);f.appendChild(h("div",{style:"font-size:11px;opacity:.6;margin-top:4px",text:"Hub version 2026-11-30a"}));
+  var line=h("div",{},["Signed in as "+(u.email||"")+" · ",h("button",{text:"Sign out",onclick:function(){if(confirm("Sign out of Silong Hub on this device?"))auth.signOut()}})]);f.appendChild(line);f.appendChild(h("div",{style:"font-size:11px;opacity:.6;margin-top:4px",text:"Hub version 2026-12-01a"}));
   if(!u.emailVerified)f.appendChild(h("div",{},["✉ Email not verified yet · ",h("button",{text:"Resend",onclick:function(){u.sendEmailVerification().then(function(){alert("Verification email sent to "+u.email)},function(){alert("Couldn't send – try later.")})}}),"· ",h("button",{text:"I've verified – reload",onclick:function(){u.reload().then(function(){return u.getIdToken(true)}).then(function(){location.reload()})}})]));
   pushUI(f);
   checkOwner().then(function(o){if(o)f.appendChild(h("div",{},[h("button",{text:"🛠 Data tools (move from old Hub, link accounts)",onclick:tools})]))})}
@@ -2659,7 +2659,7 @@ function recvCalc(id,r){const td=iso(new Date());
   {const sum=lines.reduce((t,l)=>t+l.amount,0),c=+r.contract||0,d=Math.round((c-sum)*100)/100;if(lines.length&&d&&Math.abs(d)<=lines.length*0.01)lines[lines.length-1].amount=Math.round((lines[lines.length-1].amount+d)*100)/100}
   lines.forEach(l=>{const take=Math.min(Math.max(0,l.amount-l.got),open);l.fromOpen=take;open-=take;l.received=l.got+take;l.left=Math.max(0,Math.round((l.amount-l.received)*100)/100);
     l.status=l.left<1?"paid":l.received>0.5?"part":(l.invNo||l.invDate)?"billed":l.readyAt?"ready":"todo";
-    l.late=l.left>=1&&!!l.due&&l.due<td;l.overdue=l.late&&["billed","part"].includes(l.status);l.billNow=l.late&&["todo","ready"].includes(l.status);l.days=l.late?diff(l.due,td):0});
+    l.late=l.left>=1&&!l.hold&&!!l.due&&l.due<td;l.overdue=l.late&&["billed","part"].includes(l.status);l.billNow=l.late&&["todo","ready"].includes(l.status);l.days=l.late?diff(l.due,td):0});
   const scheduled=lines.reduce((t,l)=>t+l.amount,0),received=lines.reduce((t,l)=>t+l.received,0)+open;
   return {lines,contract:+r.contract||scheduled,scheduled,received,outstanding:Math.max(0,scheduled-received),billed:lines.filter(l=>["billed","part","paid"].includes(l.status)).reduce((t,l)=>t+l.amount,0),
     overdue:lines.filter(l=>l.overdue).reduce((t,l)=>t+l.left,0),ready:lines.filter(l=>l.status==="ready"),extra:open,pays:P_}}
@@ -2683,6 +2683,12 @@ function recvPayForm(id,lid){const r=RECV[id];const C=recvCalc(id,r);const l=C.l
         toast("Recorded – bank balance updated.");rerenderMoney()}catch(er){toast("Not saved.");e.target.disabled=false}}});
   box.append(el("div",{class:"mini"},el("b",{text:`Payment received – ${rTitle(r)}: ${l.label}`})),el("label",{class:"small lbl",style:"display:block;margin:6px 0"},el("span",{text:"Where did the money go?"}),mode),el("div",{class:"form"},L("Amount received ₱",am),bankL,L("Date received",on),L("OR / reference",ref)),note,
     el("div",{class:"opts"},sv,el("button",{class:"btn",text:"Cancel",onclick:()=>box.remove()})));
+  return box}
+function recvHoldForm(id,lid){const r=RECV[id];const l=(r.lines||[]).find(x=>x.id===lid)||{};const box=el("div",{class:"askbox"});const L=(t,x)=>el("label",{class:"small lbl"},el("span",{text:t}),x);
+  const rs=el("input",{class:"fin",placeholder:"Why is it delayed? (e.g. project not finished yet)","aria-label":"Reason"});rs.value=l.holdReason||"";const nd=el("input",{class:"fin",type:"date","aria-label":"New expected date"});nd.value=l.holdUntil||"";
+  box.append(el("div",{class:"small",style:"margin-bottom:4px",text:"Use this when the money is not coming on the planned date because of us or the project (e.g. not finished yet). It stops showing as overdue in the Hub and in the morning briefing. Set the new expected date if you know it."}),
+    el("div",{class:"form"},L("Reason",rs),L("New expected date (optional)",nd)),
+    el("div",{class:"opts"},el("button",{class:"btn main",text:"Save – mark delayed",onclick:async e=>{if(!rs.value.trim()){rs.focus();return}e.target.disabled=true;try{await recvSaveLines(id,L_=>{const x=L_.find(y=>y.id===lid);x.hold=true;x.holdReason=rs.value.trim();x.holdUntil=nd.value||"";x.holdBy=ME;x.holdAt=Date.now()});toast("Marked delayed.");renderAcct()}catch(er){toast("Not saved.");e.target.disabled=false}}}),el("button",{class:"btn",text:"Cancel",onclick:()=>box.remove()})));
   return box}
 function recvBillForm(id,lid){const r=RECV[id];const l=(r.lines||[]).find(x=>x.id===lid)||{};const box=el("div",{class:"askbox"});const L=(t,x)=>el("label",{class:"small lbl"},el("span",{text:t}),x);
   const no=el("input",{class:"fin","aria-label":"Billing / invoice no.",placeholder:"Billing / invoice no."});no.value=l.invNo||"";const dt=el("input",{class:"fin",type:"date","aria-label":"Billing date"});dt.value=l.invDate||iso(new Date());
@@ -2740,9 +2746,12 @@ function recvCard(id,r){const C=recvCalc(id,r);const card=el("div",{class:"item"
   C.lines.forEach(l=>{const hold=el("div",{});const row=el("div",{class:"drow",style:"display:block;border-top:1px solid var(--line);padding-top:6px;margin-top:6px"},
     el("div",{class:"gmh"},el("div",{},el("b",{text:`${l.i+1}. ${l.label}`}),el("div",{class:"small",text:[`${l.pct?l.pct+"% · ":""}${peso(l.amount)}`,l.invNo?`billing ${l.invNo} ${fd(l.invDate)}`:"",l.due?(l.late?`due ${fd(l.due)} – ${l.days} day${l.days===1?"":"s"} late`:`due ${fd(l.due)}`):"",l.received>0.5&&l.left>=1?`${peso(l.received)} received · ${peso(l.left)} left`:""].filter(Boolean).join(" · ")}),
         l.readyAt&&l.status==="ready"?el("div",{class:"small",style:"font-weight:600",text:`📨 PM says ready to bill (${fd(iso(new Date(l.readyAt)))})${l.readyNote?" – "+l.readyNote:""}`}):""),
-      el("span",{class:"tag "+(l.status==="paid"?"ok":l.overdue||l.billNow||l.status==="ready"?"warn":""),text:l.overdue?"Overdue":l.billNow?"Bill now":RSTAT[l.status]})),hold);
+      el("span",{class:"tag "+(l.status==="paid"?"ok":l.hold?"":l.overdue||l.billNow||l.status==="ready"?"warn":""),text:l.hold&&l.status!=="paid"?"⏸ Delayed":l.overdue?"Overdue":l.billNow?"Bill now":RSTAT[l.status]})),hold);
+    if(l.hold&&l.status!=="paid")row.append(el("div",{class:"small",style:"font-weight:600;color:#8A6100",text:`⏸ DELAYED – not counted as overdue. Reason: ${l.holdReason||"–"}${l.holdUntil?" · expected "+fd(l.holdUntil):" · new date not set yet"}`}));
     if(can&&l.status!=="paid")row.append(el("div",{class:"opts tight"},["todo","ready"].includes(l.status)?el("button",{class:"btn"+(l.status==="ready"||l.billNow?" main":""),text:"Mark billed",onclick:()=>hold.replaceChildren(recvBillForm(id,l.id))}):el("button",{class:"btn",text:"Edit billing no. / due",onclick:()=>hold.replaceChildren(recvBillForm(id,l.id))}),
-      el("button",{class:"btn"+(["billed","part"].includes(l.status)?" main":""),text:"Record payment",onclick:()=>hold.replaceChildren(recvPayForm(id,l.id))})));
+      el("button",{class:"btn"+(["billed","part"].includes(l.status)?" main":""),text:"Record payment",onclick:()=>hold.replaceChildren(recvPayForm(id,l.id))}),
+      l.hold?el("button",{class:"btn",text:"▶ Not delayed any more",onclick:async()=>{try{await recvSaveLines(id,L=>{const x=L.find(y=>y.id===l.id);delete x.hold;delete x.holdReason;delete x.holdUntil;x.holdEndedAt=Date.now()});toast("Back on the normal schedule.");renderAcct()}catch(e){toast("Not saved.")}}})
+        :el("button",{class:"btn",text:"⏸ Mark delayed",onclick:()=>hold.replaceChildren(recvHoldForm(id,l.id))})));
     if(l.pays.length)row.append(el("div",{class:"small",style:"color:var(--muted,#5B6670)",text:"Received: "+l.pays.map(m=>`${fd(m.receivedOn)} ${peso(m.received_amt)}${m.ref?" ("+m.ref+")":""}${m.recordOnly?" – before the Hub":""}`).join(" · ")}));
     card.append(row)});
   const fh=el("div",{});
@@ -9315,6 +9324,30 @@ async function createProject(I){
   await db.doc("p/"+id+"/plan/main").set({acts:I.acts,dels:I.dels,sched:I.sched||[],payplan:I.payplan||{},m13:I.m13||"",updatedAt:Date.now()});
   await db.doc("p/"+id+"/plan/money").set({quote:I.quote,billing:I.billing,contract:I.prj.contract||0,updatedAt:Date.now()});
 }
+// ---------- 1 Dec 2026: Garcia Residence landscape refresh + Fajardo final payment marked delayed ----------
+const GARCIA="garcia-res";let GARCIA_SEED=false;
+async function seedGarcia(){if(GARCIA_SEED||!db||ROLE!=="gm")return;GARCIA_SEED=true;
+  try{const now=Date.now();
+    if(!PROJS[GARCIA]){
+      await db.collection("projects").doc(GARCIA).set({name:"Garcia Residence – Landscape Refresh",client:"Mr. Joey Garcia",location:"Mabalacat, Pampanga",type:"landscaping",scope:"Grassed soil bank along the deck, bluegrass and frog grass lawns, Kudo stones at the pool, supplementary planting – 1 day on site",shifts:"day",contract:166320,vatIncl:true,start:"2026-12-03",turnover:"2026-12-04",end:"2026-12-04",deliv:0,
+        budget:{direct:118800,note:"Direct cost ₱118,800: soil 2 truckloads ₱18,000 · bluegrass 44 sqm ₱10,120 · frog grass 68 sqm ₱9,384 · plants 473 pcs + 2 pots ₱29,971 (Kenneth) · Kudo 10 sacks ₱6,325 · labour ₱12,000 · delivery/hauling ₱8,000 · mobilization ₱10,000 · PM/supervision ₱15,000"},createdAt:now,updatedAt:now});
+      await db.doc("p/"+GARCIA+"/plan/main").set({acts:[],dels:[],sched:[],payplan:{},m13:"",updatedAt:now});
+      await db.doc("p/"+GARCIA+"/plan/money").set({quote:166320,billing:null,contract:166320,cost:118800,updatedAt:now});
+      const r=await db.collection("recv").doc(GARCIA).get();
+      if(!r.exists)await db.collection("recv").doc(GARCIA).set({title:"Garcia Residence – Landscape Refresh",client:"Mr. Joey Garcia",project:GARCIA,quoteNo:"Proposal 30 Nov 2026",invNo:"B-120126-01",contract:166320,opening:0,
+        openingNote:"Contract ₱166,320 VAT inclusive (₱148,500 + VAT). 70% / 30%. Direct cost budget ₱118,800. If the client deducts 2% withholding tax, record what was received and ask for BIR Form 2307.",
+        lines:[{id:"l1",label:"70% downpayment – Billing B-120126-01 (on confirmation)",pct:0,amt:116424,due:"2026-12-01",invNo:"B-120126-01",invDate:"2026-12-01"},
+               {id:"l2",label:"30% balance – on turnover",pct:0,amt:49896,due:"2026-12-04"}],createdAt:now,updatedAt:now});
+      toast("Garcia Residence added to projects and Receivables.")}
+    // Fajardo: final payment delayed (project not finished) – once only
+    if(!Object.keys(RECV||{}).length){GARCIA_SEED=false;setTimeout(()=>{try{seedGarcia()}catch(e){}},15000);return}
+    const flag=await db.doc("settings/seed_fajardo_hold").get();
+    if(!flag.exists){let done=0;
+      for(const [id,r] of Object.entries(RECV||{})){if(!/fajardo/i.test((r.title||"")+" "+(r.projName||"")+" "+(r.project||"")))continue;
+        const L=(r.lines||[]).map(l=>({...l}));L.forEach(l=>{if(/final|handover|turnover/i.test(l.label||"")&&!l.hold){l.hold=true;l.holdReason="Project not finished yet – final handover delayed";l.holdUntil="";l.holdBy=ME;l.holdAt=now;done++}});
+        if(done)await db.collection("recv").doc(id).update({lines:L,updatedAt:now})}
+      await db.doc("settings/seed_fajardo_hold").set({at:now,lines:done});if(done)toast("Fajardo final payment marked as delayed.")}
+  }catch(e){GARCIA_SEED=false}}
 // ---------- built-in project: Barn by Conti's Clark (added 23 Nov 2026) ----------
 // Created once, automatically, the first time AAT opens the Hub. Arman enters nothing.
 const CLARK="barn-clark";let CLARK_SEED=false;
@@ -9837,7 +9870,7 @@ fillSelectors();applyRole();if(ROLE!=="none")go(cur);setTimeout(()=>{try{photoCl
   db.collection("apv").onSnapshot(s=>{const n={};s.docs.forEach(d=>{n[d.id]=d.data()||{}});const hb=hotCount();APV=n;pingHot(hb);acctBadge();gmBadge();if(tab==="buy"&&BUYOPEN==="b_apl"&&!(document.activeElement&&document.activeElement.matches("input,textarea,select")))try{renderBuy()}catch(e){}if(["acct","gm","home"].includes(tab))refresh("apv")},()=>{});
   db.doc("settings/main").onSnapshot(d=>{SETTINGS=Object.assign({unplannedLimit:5000,creditLines:[{name:"Crown Ace",days:30},{name:"Nordsmaire Hardware",days:30}]},(d&&d.exists&&d.data())||{})},()=>{});
   applyRole();
-  db.collection("projects").onSnapshot(s=>{const n={[BARN]:BARN_CFG};s.docs.forEach(d=>{const x=d.data();if(x&&typeof x==="object"&&x.name&&d.id!==BARN)n[d.id]=x});PROJS=n;fillSelectors();watchAllOrders();setTimeout(()=>{try{seedDesignProjects()}catch(e){}},2600);setTimeout(()=>{try{seedDesignMsg()}catch(e){}},4200);setTimeout(()=>{try{seedTeamIntro()}catch(e){}},5200);setTimeout(()=>{try{seedPMW()}catch(e){}},6500);setTimeout(()=>{try{seedLive26()}catch(e){}},9000);setTimeout(()=>{try{seedModelMsg()}catch(e){}},11000);setTimeout(()=>{try{seedClark()}catch(e){}},2500);if(!PROJS[P])setProject(BARN);else if(P!==BARN){applyProject()}if(tab==="gm")renderGM();if(tab==="design"&&!(document.activeElement&&document.activeElement.matches("input,textarea,select")))renderDesignStudio()},()=>{});
+  db.collection("projects").onSnapshot(s=>{const n={[BARN]:BARN_CFG};s.docs.forEach(d=>{const x=d.data();if(x&&typeof x==="object"&&x.name&&d.id!==BARN)n[d.id]=x});PROJS=n;fillSelectors();watchAllOrders();setTimeout(()=>{try{seedDesignProjects()}catch(e){}},2600);setTimeout(()=>{try{seedDesignMsg()}catch(e){}},4200);setTimeout(()=>{try{seedTeamIntro()}catch(e){}},5200);setTimeout(()=>{try{seedPMW()}catch(e){}},6500);setTimeout(()=>{try{seedLive26()}catch(e){}},9000);setTimeout(()=>{try{seedModelMsg()}catch(e){}},11000);setTimeout(()=>{try{seedClark()}catch(e){}},2500);setTimeout(()=>{try{seedGarcia()}catch(e){}},12000);if(!PROJS[P])setProject(BARN);else if(P!==BARN){applyProject()}if(tab==="gm")renderGM();if(tab==="design"&&!(document.activeElement&&document.activeElement.matches("input,textarea,select")))renderDesignStudio()},()=>{});
   db.collection("suppliers").onSnapshot(s=>{const n={};s.docs.forEach(d=>{const x=d.data();if(x&&typeof x==="object")n[d.id]=x});SUPPLIERS=n},()=>{});
   db.collection("messages").onSnapshot(s=>{const n={};s.docs.forEach(d=>{const x=d.data();if(x&&typeof x==="object")n[d.id]=x});MSGS=n;msgBadge();if(tab==="msg"&&!(document.activeElement&&document.activeElement.matches("input,textarea,select")))renderMsg();if(tab==="buy")refresh("orders");if(tab==="gm")refresh("gm")},()=>{});
   subscribe();
