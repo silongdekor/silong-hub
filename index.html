@@ -600,7 +600,7 @@ function boot(){
     if(gate)gate.style.display="none";
     if(!started){started=true;writeProfile(u).then(function(){readyRes()});footer(u)}})}
 function footer(u){var f=h("div",{id:"fbfoot"});document.body.appendChild(f);
-  var line=h("div",{},["Signed in as "+(u.email||"")+" · ",h("button",{text:"Sign out",onclick:function(){if(confirm("Sign out of Silong Hub on this device?"))auth.signOut()}})]);f.appendChild(line);f.appendChild(h("div",{style:"font-size:11px;opacity:.6;margin-top:4px",text:"Hub version 2026-12-02a"}));
+  var line=h("div",{},["Signed in as "+(u.email||"")+" · ",h("button",{text:"Sign out",onclick:function(){if(confirm("Sign out of Silong Hub on this device?"))auth.signOut()}})]);f.appendChild(line);f.appendChild(h("div",{style:"font-size:11px;opacity:.6;margin-top:4px",text:"Hub version 2026-12-03a"}));
   if(!u.emailVerified)f.appendChild(h("div",{},["✉ Email not verified yet · ",h("button",{text:"Resend",onclick:function(){u.sendEmailVerification().then(function(){alert("Verification email sent to "+u.email)},function(){alert("Couldn't send – try later.")})}}),"· ",h("button",{text:"I've verified – reload",onclick:function(){u.reload().then(function(){return u.getIdToken(true)}).then(function(){location.reload()})}})]));
   pushUI(f);
   checkOwner().then(function(o){if(o)f.appendChild(h("div",{},[h("button",{text:"🛠 Data tools (move from old Hub, link accounts)",onclick:tools})]))})}
@@ -4231,7 +4231,7 @@ const DCATS=[
   {t:"🛠 DESIGN WORK – every day",d:"What the designers do every day, in this order.",items:[
     ["walls","① Floor plan & walls","Pick the project, read its scope, upload the floor plans, add the walls, fill in each wall form."],
     ["items","② Item list – For Fabrication","Every item from every wall. Green = ready. Approve for Fabrication and print the packs here."],
-    ["myday","③ Daily report","Send it by 4:45 PM every day, with screenshots of the actual work."]]},
+    ["myday","③ Daily report","Send it by 4:45 PM every day – upload the SketchUp model on the same page. Screenshots only when AAT asks."]]},
   {t:"🤝 CLIENT",d:"What the client asked for, site visits and revisions.",items:[
     ["instr","Client instructions","What the client asked for, and whether it is done."],
     ["visits","Site visits","Measurements and site visit notes."],
@@ -4249,7 +4249,7 @@ const DALL=()=>[...DCATS.flatMap(c=>c.items),DHELP];
 const DINTRO={overview:["PROJECTS STATUS","every design project and how far it is. Open one to see its deliverables, payments and timeline. Only AAT adds new projects (+ Add a design project)."],
   walls:["FLOOR PLAN & WALLS","choose the project at the top and read its 📋 Scope of works. Upload each floor plan (+ Add floor plan), add every wall with its code, then open each wall: fill in the 📋 Wall form and send it to Joma for check."],
   items:["ITEM LIST – FOR FABRICATION","every item from every wall form of the project. Red box = not ready (walls without a form, forms not checked, items without a drawing). Green = ready. Print the PM pack or the worker packs here."],
-  myday:["DAILY REPORT","send it by 4:45 PM every day: tick the walls you worked on, update the % done, and add screenshots of the actual work."],
+  myday:["DAILY REPORT","send it by 4:45 PM every day: upload today's SketchUp model (on this page), tick the walls you worked on and update the % done. Screenshots only when AAT asks."],
   plan:["AUTO-PLAN","the Hub shares the walls of a project between the designers, by who has the least work, and sets a due date for every stage so everything is done by the deadline. Each designer gets a message."],
   revs:["REVISIONS","MINOR = the floor plan stays, only things on a wall change (a finish, a size, an item, an outlet) – edit the wall form, not billed. MAJOR = the layout changes (walls or rooms move, area added, new style for a space) – counts against the limit in the quote. COMPLETE REDESIGN = a new concept from scratch – tell AAT, it is a new design fee."],
   help:["HELP","how to use the Design tab step by step, answers to common questions, the practice project and the samples to copy."]};
@@ -4488,7 +4488,7 @@ function dFaqBox(){const Q=[
   ["How do I print the worker pack or PM pack?","On the wall card press 🖨 Worker pack or 🖨 PM pack (or in ② Item list – For Fabrication for the whole project). It opens a new page with a Print button. Allow pop-ups if nothing opens. Print the worker pack on A3 at 100%."],
   ["A sample won't print on my phone.","Press Open, then Share → Print. The Print button works best on a computer."],
   ["Which words do I use – Hardiflex or fibre cement board?","Standard name first, Philippine term in brackets: fibre cement board (Hardiflex). See the Silong terms list in the samples below."],
-  ["When is the daily report due?","Every day by 4:45 PM in ③ Daily report: tick the walls you worked on, update the %, add screenshots, and tick anything that held you up (client revision, waiting for the client, missing info…)."]];
+  ["When is the daily report due?","Every day by 4:45 PM in ③ Daily report: tick the walls you worked on, update the %, upload the SketchUp model on the same page (screenshots only when AAT asks), and tick anything that held you up (client revision, waiting for the client, missing info…)."]];
   const b=el("div",{class:"panel",style:"margin:8px 0;border-left:4px solid #e67e22"},el("div",{style:"font-weight:800;font-size:16px;margin-bottom:4px",text:"💬 Common questions"}));
   Q.forEach(([q,a])=>b.append(el("details",{class:"dfaq"},el("summary",{text:q}),el("div",{class:"small",text:a}))));return b}
 // ---- one-time: add the confirmed design projects (26 Nov 2026) – AAT's Hub does it, skips any already there ----
@@ -4517,7 +4517,7 @@ function dStartBox(){const b=el("div",{class:"panel",style:"margin:8px 0;border-
    ["4","📦 Upload the SketchUp model (Collada .dae) at the top of ① Floor plan & walls. The HUB fills in every item size and position, the material quantities and a draft cut list. Upload again whenever the model changes.",null],
    ["5","Open each wall and CHECK what the Hub filled in. Then add what only the team knows: doors / drawers, made by, fabrication drawing no., outlets and water points, the render. Save + send to Joma for check.",null],
    ["6","Joma checks → ✅ Approve for Fabrication → 🖨 Worker pack + PM pack. ② Item list – For Fabrication must be green first.",go("items","Open ② Item list")],
-   ["7","Every day by 4:45 PM: ③ Daily report with screenshots.",go("myday","Open ③ Daily report")]].forEach(([n,t,btn])=>
+   ["7","Every day by 4:45 PM: ③ Daily report – upload the SketchUp model on the same page. Screenshots only when AAT asks.",go("myday","Open ③ Daily report")]].forEach(([n,t,btn])=>
     b.append(el("div",{style:"display:flex;gap:10px;align-items:flex-start;padding:7px 0;border-top:1px dashed var(--line)"},el("span",{class:"tag",style:"min-width:26px;text-align:center;font-weight:800",text:n}),el("div",{style:"flex:1"},el("div",{text:t}),btn?el("div",{class:"opts",style:"margin:4px 0 0"},btn):""))));
   return b}
 function dPracticeBox(){const pr=Object.entries(PROJS).find(([,c])=>c&&!c.closed&&/practi[cs]e/i.test(c.name||""));
@@ -4772,7 +4772,7 @@ async function modelApplyAll(pid,M){const D=await loadWalls(pid);const done=[],s
     const {f,n}=modelMergeForm(f0,M,code);const parts={};Object.entries(M.items).filter(([,x])=>x.wall===code).forEach(([c,x])=>parts[c]=x.parts);
     await db.collection(dcol(pid,"dwalls")).doc(id).update({form:f,model:{at:M.at,file:M.file,by:M.by||"",mats:(M.walls[code]||{}).mats||{},two:(M.walls[code]||{}).two||{},parts,items:n},updatedAt:Date.now()});done.push(code)}
   return {done,skip}}
-function modelBox(pid){const M=MODEL[pid];const box=el("details",{class:"panel grp",style:"border-left:5px solid var(--dteal,#1F6F6B)"},el("summary",{},el("b",{text:"📦 SketchUp model (Collada)"}),el("span",{class:"small",style:"margin-left:8px",text:M?`${M.file} · ${fd(iso(new Date(M.at)))} · ${M.nWalls} walls, ${M.nItems} items`:"not uploaded yet"})));
+function modelBox(pid,pn){const M=MODEL[pid];const box=el("details",{class:"panel grp",style:"border-left:5px solid var(--dteal,#1F6F6B)"},el("summary",{},el("b",{text:"📦 SketchUp model (Collada)"+(pn?" – "+pn:"")}),el("span",{class:"small",style:"margin-left:8px",text:M?`${M.file} · ${fd(iso(new Date(M.at)))} · ${M.nWalls} walls, ${M.nItems} items`:"not uploaded yet"})));
   box.append(el("div",{class:"small",text:"Upload the model and the Hub fills in the item sizes and positions in every wall form, the material quantities and a draft cut list. The team checks every number before sending for check."}));
   box.append(el("details",{class:"dfaq"},el("summary",{text:"How to export + name things in SketchUp (read this first)"}),el("div",{class:"small",style:"line-height:1.6"},
     el("div",{text:"EXPORT: File → Export → 3D Model → COLLADA (.dae). Options: tick ‘Preserve component hierarchies’ and ‘Triangulate all faces’; untick ‘Export texture maps’, ‘Export hidden geometry’ and ‘Export edges’ (smaller file)."}),
@@ -4782,7 +4782,7 @@ function modelBox(pid){const M=MODEL[pid];const box=el("details",{class:"panel g
     el("div",{text:"MATERIALS: name them like the finish, e.g. F-01 Oak veneer, Stone tile Calacatta. The Hub uses the names for the finish and the quantities."}),
     el("div",{text:"Every time the model changes, upload it again – it replaces the old one. Walls already Approved for Fabrication are never changed."}))));
   if(M){const mt=Object.entries(M.mats||{}).slice(0,25);if(mt.length)box.append(el("div",{class:"small",style:"font-weight:700;margin-top:6px",text:"Materials in the model (surface area, m² – GENERATED BY THE HUB, Purchasing adds waste):"}),wfTable(["Material","m²"],mt.map(([k,v])=>[k,v.toFixed(2)+((M.two||{})[k]!=null?` ⚠ painted on both sides – one side ${(+M.two[k]).toFixed(2)}`:"")])));if(Object.keys(M.two||{}).length)box.append(el("div",{class:"small",style:"color:#b3261e;margin-top:4px",text:"⚠ = the material is on the front AND the back (usually the whole group was painted). The m² counts every face. If only the front is finished, paint the FACE, not the group, and upload again – or use the one-side figure."}));
-    const noW=Object.keys(M.walls).filter(k=>!Object.values(WALLS).some(w=>(w.code||"").toUpperCase()===k));if(noW.length)box.append(el("div",{class:"wfgap",text:"⚠ In the model but not in the Hub: "+noW.join(", ")+" – add these walls (same code) or fix the group names."}))}
+    const noW=pid!==WP?[]:Object.keys(M.walls).filter(k=>!Object.values(WALLS).some(w=>(w.code||"").toUpperCase()===k));if(noW.length)box.append(el("div",{class:"wfgap",text:"⚠ In the model but not in the Hub: "+noW.join(", ")+" – add these walls (same code) or fix the group names."}))}
   if(canModel()){const fi=el("input",{type:"file",accept:".dae,model/vnd.collada+xml","aria-label":"Collada file"});const st=el("div",{class:"small"});
     const go=el("button",{class:"btn main",text:M?"⬆ Upload the new model":"⬆ Upload the model",onclick:async e=>{const f=fi.files[0];if(!f){toast("Choose the .dae file first.");return}if(!/\.dae$/i.test(f.name)){toast("It must be a .dae (Collada) file.");return}
       if(f.size>600*1024*1024){toast("The file is over 600 MB – export one floor at a time.");return}e.target.disabled=true;
@@ -5140,8 +5140,11 @@ async function renderMyDay(v,my){
   if(!isDes){v.append(sec("Daily design reports",fd(td),null,await reportsBoard(td)));return}
   const late=dNowHM()>DREP_DUE;
   v.append(el("div",{class:"panel"+(have?"":late?" need":""),style:"margin-top:10px"},el("b",{text:have?`✓ Sent today at ${dHM(have.at)}${have.late?" (after "+dT12(DREP_DUE)+")":""}`:late?`⚠ Your report was due at ${dT12(DREP_DUE)} – send it now`:`Send before ${dT12(DREP_DUE)}`}),
-    el("div",{class:"small",text:have?"You can still correct it and send again.":"Update the % for each wall you worked on today, add a screenshot, and note anything blocking you."})));
+    el("div",{class:"small",text:have?"You can still correct it and send again.":"Upload today's SketchUp model below, update the % for each wall you worked on, and note anything blocking you. Screenshots only when AAT asks."})));
   const R=stageRows(A).filter(r=>r.who===ME&&(!r.done||(have&&(have.items||[]).some(i=>i.wid===r.w.id&&i.st===r.k)))).sort((a,b)=>(a.due||"9999").localeCompare(b.due||"9999"));
+  {const PJ={};R.forEach(r=>{PJ[r.w.pid]=r.w.pname||""});const pids=Object.keys(PJ); // 03a: upload the model here – no need to open ① Floor plan & walls
+    if(pids.length&&canModel()){v.append(el("div",{class:"small",style:"font-weight:700;margin-top:10px",text:"① Upload today's SketchUp model (one .dae per project)"}));
+      for(const pid of pids){try{await loadModel(pid)}catch(e){}if(my!==RSEQ)return;const b=modelBox(pid,PJ[pid]);const M=MODEL[pid];if(!M||iso(new Date(M.at))!==td)b.open=true;v.append(b)}}}
   const prev={};((have&&have.items)||[]).forEach(i=>prev[i.pid+"|"+i.wid+"|"+i.st]=i);
   const rows=[];const box=el("div",{});
   if(!R.length)box.append(el("p",{class:"empty",text:"Nothing is assigned to you yet – ask the AAT-Gen Manager or Arch. Joma."}));
@@ -5155,7 +5158,7 @@ async function renderMyDay(v,my){
     [pc,did].forEach(x=>x.addEventListener("input",()=>on.checked=true));
     const lt=r.due&&r.due<td;
     const card=el("div",{class:"panel wday"+(lt?" need":"")},el("label",{class:"wdayh"},on,el("span",{class:"wcode",text:r.w.code}),el("span",{},el("b",{text:`${r.w.name||""} – ${r.lab}`}),el("div",{class:"small",text:`${r.w.pname}${r.due?" · due "+fd(r.due):""}${lt?" · LATE":""} · was ${r.pct}%`}))),
-      el("div",{class:"form"},el("label",{class:"small fdate"},"Now % done ",pc),did,el("label",{class:"btn phbtn"},"🖼 Add screenshot",fi)),sh);
+      el("div",{class:"form"},el("label",{class:"small fdate"},"Now % done ",pc),did,el("label",{class:"btn phbtn"},"🖼 Screenshot (only if AAT asks)",fi)),sh);
     rows.push({r,on,pc,did,shots});box.append(card)});
   v.append(sec("What I worked on today",String(R.length),"Tick each wall you worked on. Only ticked walls are reported.",box));
   const oth=el("textarea",{placeholder:"Other work today (meetings, site visit, revisions…)","aria-label":"Other work"});oth.value=(have&&have.other)||"";
@@ -6095,14 +6098,14 @@ function dReportView(S){
   (mine.instr||[]).forEach(addI);
   const bl=el("input",{class:"fin",placeholder:"Blockers / waiting for (e.g. client's answer on façade)","aria-label":"Blockers"});bl.value=mine.blockers||"";
   const nx=el("input",{class:"fin",placeholder:"Plan for tomorrow","aria-label":"Tomorrow"});nx.value=mine.next||"";
-  out.push(sec("My daily report",fmt(d,{weekday:"short",day:"numeric",month:"short"}),"One report per person per day: each deliverable you worked on, how far along it is now, hours, and at least one screenshot of your work.",
+  out.push(sec("My daily report",fmt(d,{weekday:"short",day:"numeric",month:"short"}),"One report per person per day: each deliverable you worked on, how far along it is now, and hours. Screenshots only when AAT asks.",
     el("div",{class:"panel"},el("div",{class:"form"},nm),rows,el("button",{class:"btn",text:"+ Another deliverable",onclick:()=>addRow()}),
-      el("div",{class:"small",style:"margin-top:8px",text:"Screenshots of today's work (at least 1)"}),photoBox("work","Screenshots",1,true),
+      el("div",{class:"small",style:"margin-top:8px",text:"Screenshots (optional – only when AAT asks)"}),photoBox("work","Screenshots",0,false),
       el("div",{class:"mini",style:"margin-top:12px"},el("b",{text:"Site visit today"})),el("label",{class:"chk"},vOn,el("span",{text:"I went to site / met the client on site today"})),vbox,
       el("div",{class:"mini",style:"margin-top:12px"},el("b",{text:"Client instructions received today"})),irows,el("button",{class:"btn",text:"+ Add a client instruction",onclick:()=>addI()}),
       el("div",{class:"form",style:"margin-top:8px"},bl,nx),
       (()=>{const sv=el("span",{});setTimeout(()=>{const pn=sv.closest(".panel");if(pn){const save_=()=>{try{localStorage.setItem(DK,JSON.stringify({name:nm.value,items:[...rows.children].map(r=>r._get&&r._get()).filter(Boolean),blockers:bl.value,next:nx.value,visit:{on:vOn.checked,...Object.fromEntries(Object.entries(vf).map(([k,i])=>[k,i.value]))},instr:[...irows.children].map(r=>r._get&&r._get()).filter(Boolean)}))}catch(e){}};pn.addEventListener("input",save_);pn.addEventListener("change",save_)}},0);return sv})(),
-      el("button",{class:"btn main",text:"Send daily report",onclick:async e=>{const its=[...rows.children].map(r=>r._get&&r._get()).filter(x=>x&&x.id);if(!nm.value.trim()){nm.focus();return}if(!its.length){toast("Add at least one deliverable you worked on.");return}if(phOf("work").length<1){toast("Add at least one screenshot of your work.");return}
+      el("button",{class:"btn main",text:"Send daily report",onclick:async e=>{const its=[...rows.children].map(r=>r._get&&r._get()).filter(x=>x&&x.id);if(!nm.value.trim()){nm.focus();return}if(!its.length){toast("Add at least one deliverable you worked on.");return}
         if(vOn.checked&&!vf.discussed.value.trim()){vf.discussed.focus();toast("Site visit: write what was discussed.");return}if(vOn.checked&&phOf("visit").length<1){toast("Site visit: add at least one photo.");return}
         const ins=[...irows.children].map(r=>r._get&&r._get()).filter(x=>x&&x.text);
         e.target.disabled=true;try{let vid="";
