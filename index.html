@@ -1004,6 +1004,8 @@ const CATS=["Consumables","Tools & equipment","Safety / PPE","Materials not on t
 const PAYS=["Credit line – PDC","Wilcon cash","Cash on order","50% / 50%","Other"];
 const CREDIT_PAYS=["Credit line – PDC","Crown Ace 30-day"];
 const PAYMODES=["Cash","Bank transfer","GCash","Maya","QR payment","Check","Credit line"];
+const BALHOW=["On delivery","PDC (post-dated check)","Bank transfer – later date"]; // Dec 2026: how the other 50% of a 50/50 PO is paid
+function balOf(o){o=o||{};let how=o.balHow||"",due=o.balDue||"";try{if((!how||!due)&&o.poNo&&POS&&POS[o.poNo]){const x=POS[o.poNo];how=how||x.balHow||"";due=due||x.balDue||""}}catch(e){}return {how,due}}
 const creditOf=name=>{const n=(name||"").trim().toLowerCase();return n?(SETTINGS.creditLines||[]).find(c=>n.includes(c.name.toLowerCase())||c.name.toLowerCase().includes(n)):null};
 const peso=n=>"₱"+(+n||0).toLocaleString("en-PH",{maximumFractionDigits:2});
 const safeId=t=>t.replace(/[^A-Za-z0-9_-]/g,"-").slice(0,120);
@@ -1438,13 +1440,13 @@ function renderBuy(){RSEQ++;if(buySub==="plan")buySub="today";
        el("div",{class:"small",style:"margin:2px 0 6px",text:"Already arrived or picked up? Tap it once and it leaves the list. Not yet? Give the new date so it stops flagging."}));
      const sel=new Set();const bulk=el("button",{class:"btn",text:"✓ Mark ticked ones received",disabled:true});
      const doRecv=async(G,how,on)=>{const me_=await myId();for(const r of G)await db.collection(col("orders")).doc(r.id).update({receivedOn:on||iso(new Date()),receivedNote:how,receivedBy:me_,receivedRole:ROLE,receivedName:ROLE==="gm"?"AAT-Gen Manager":((ACCESS[ME]||{}).name||""),updatedAt:Date.now()})};
-     LG.forEach(G=>{const o=G[0].o;const tot=G.reduce((t,r)=>t+(+r.o.amt||0),0);let paid=G.some(r=>r.o.paidOn);try{const pk=apvPayKey(o.group||G[0].id,o);if(PAID[pk]&&PAID[pk].on)paid=true;if(Object.keys(PAID).some(k=>k.startsWith((o.group||G[0].id)+"|")&&PAID[k]&&PAID[k].on))paid=true}catch(e){}
+     LG.forEach(G=>{const o=G[0].o;const tot=G.reduce((t,r)=>t+(+r.o.amt||0),0);let paid=G.some(r=>r.o.paidOn),dep=false;try{const gk=(o.group||G[0].id)+"|";if(!paid&&o.pay==="50% / 50%"){const a1=PAID[gk+"d1"]&&PAID[gk+"d1"].on,a2=PAID[gk+"d2"]&&PAID[gk+"d2"].on;if(a1&&a2)paid=true;else if(a1||a2)dep=true}else{const pk=apvPayKey(o.group||G[0].id,o);if(PAID[pk]&&PAID[pk].on)paid=true;if(Object.keys(PAID).some(k=>k.startsWith(gk)&&PAID[k]&&PAID[k].on))paid=true}}catch(e){}
        const on=el("input",{class:"fin",type:"date",value:iso(new Date()),style:"max-width:150px","aria-label":"Received on"});
        const ck=el("input",{type:"checkbox","aria-label":"Tick"});ck.onchange=()=>{ck.checked?sel.add(G):sel.delete(G);bulk.disabled=!sel.size;bulk.textContent=sel.size?`✓ Mark ${sel.size} ticked received`:"✓ Mark ticked ones received"};G._on=on;
        const nd=el("input",{class:"fin",type:"date",style:"max-width:150px","aria-label":"New delivery date"});
        const row=el("div",{style:"border-top:1px solid var(--line);padding:8px 0"},
          el("label",{style:"display:flex;gap:8px;align-items:flex-start"},ck,el("span",{},el("b",{text:`${o.supplier||"Supplier"}${o.orderNo?" #"+o.orderNo:""} – ${peso(tot)}`}),el("div",{class:"small",text:`${G.length} item${G.length>1?"s":""}: ${G.map(r=>r.o.item).join(", ").slice(0,140)}`}),
-           G.some(r=>S[r.key]==="full")?el("div",{class:"small",style:"font-weight:700",text:"📝 PM report says delivered – confirm it"}):"",el("div",{class:"small",text:`Due ${fd(o.eta)}${o.approvedOn?" · approved "+fd(o.approvedOn):""} · ${paid?"✓ paid":"payment: not recorded yet"}${destOf(o)?" · to "+destLab(destOf(o)).replace(/^\S+ /,""):""}`}))),
+           G.some(r=>S[r.key]==="full")?el("div",{class:"small",style:"font-weight:700",text:"📝 PM report says delivered – confirm it"}):"",el("div",{class:"small",text:`Due ${fd(o.eta)}${o.approvedOn?" · approved "+fd(o.approvedOn):""} · ${paid?"✓ paid":dep?"50% paid – balance not paid yet":"payment: not recorded yet"}${destOf(o)?" · to "+destLab(destOf(o)).replace(/^\S+ /,""):""}`}))),
          el("div",{class:"opts tight"},el("span",{class:"small",text:"Arrived on"}),on,
            el("button",{class:"btn main",text:"✓ Delivered",onclick:async e=>{e.target.disabled=true;try{await doRecv(G,"Delivered",on.value);toast("Closed – delivered.");renderBuy()}catch(er){toast("Not saved.");e.target.disabled=false}}}),
            el("button",{class:"btn main",text:"✓ Picked up",onclick:async e=>{e.target.disabled=true;try{await doRecv(G,"Picked up",on.value);toast("Closed – picked up.");renderBuy()}catch(er){toast("Not saved.");e.target.disabled=false}}})),
@@ -1508,7 +1510,7 @@ function payables(ORD){ORD=ORD||ORDERS;
     const what=`${G.length} item${G.length>1?"s":""}: ${G.slice(0,3).map(r=>r.o.item).join(", ")}${G.length>3?"…":""}`;const ref=`${o.supplier}${o.orderNo?" #"+o.orderNo:""}`;
     const base={payee:o.supplier,ref,what,unplanned:!!o.unplanned,ordOn:on||""};const on_=on||iso(new Date());
     if(amt>0){if(CREDIT_PAYS.includes(o.pay)){const c=creditOf(o.supplier);out.push({key:g+"|bill",due:addD(on,(c&&c.days)||30),amt,type:"Credit line – PDC",credit:true,...base})}
-      else if(o.pay==="50% / 50%"){out.push({key:g+"|d1",due:on_,amt:amt/2,type:"50% on order",...base});out.push({key:g+"|d2",due:o.eta||on_,amt:amt/2,type:"50% on delivery",pos:G.map(r=>r.o.po||("A-"+r.id.slice(-6))),...base})}
+      else if(o.pay==="50% / 50%"){out.push({key:g+"|d1",due:on_,amt:amt/2,type:"50% on order",...base});{const bo=balOf(o);const bpdc=/^PDC/.test(bo.how),blat=/^Bank/.test(bo.how);out.push({key:g+"|d2",due:bo.due||o.eta||on_,amt:amt/2,type:bpdc?"50% balance – PDC":blat?"50% balance – bank transfer later":"50% on delivery",...(bpdc?{credit:true}:{}),pos:G.map(r=>r.o.po||("A-"+r.id.slice(-6))),...base})}}
       else if(o.pay==="Wilcon cash"||o.pay==="Cash on order")out.push({key:g+"|cash",due:on_,amt,type:o.pay,...base});
       else out.push({key:g+"|other",due:o.eta||on_,amt,type:o.pay||"Payment",...base})}
   });
@@ -5291,6 +5293,9 @@ function poEditor(x,id){
   supIn.addEventListener("change",fill);
   const pay=el("select",{class:"fin","aria-label":"Payment"},...PAYS.map(v=>el("option",{value:v,text:v})));pay.value=PAYS.includes(x.pay)?x.pay:(CREDIT_PAYS.includes(x.pay)?"Credit line – PDC":"Cash on order");
   const pmode=el("select",{class:"fin","aria-label":"Mode of payment"},el("option",{value:"",text:"Choose…"}),...PAYMODES.map(v=>el("option",{value:v,text:v})));pmode.value=x.payMode||"";
+  const balH=el("select",{class:"fin","aria-label":"Balance (other 50%) paid by"},...BALHOW.map(v=>el("option",{value:v,text:v})));balH.value=x.balHow||BALHOW[0];
+  const balD=el("input",{class:"fin",type:"date","aria-label":"Balance due date"});balD.value=x.balDue||"";
+  const balSync=()=>{const on=pay.value==="50% / 50%";[balH,balD].forEach(e_=>{const L_=e_.closest("label")||e_.parentElement;if(L_)L_.style.display=on?"":"none"})};pay.addEventListener("change",balSync);setTimeout(balSync,0);
   const _adv=Object.entries(LEDGER||{}).filter(([k,e])=>e&&e.kind==="advance"&&(!e.liq||((x.paidFrom||{}).adv===k)));
   const pfrom=el("select",{class:"fin","aria-label":"Already paid from a cash advance?"},el("option",{value:"",text:"No – Accounts pays the supplier"}),el("option",{value:"AAT",text:"Yes – paid by AAT (her cash advance)"}),..._adv.map(([k,e])=>el("option",{value:k,text:`Yes – from ${e.to}'s advance ${peso(e.amount)} (${fd(e.given)})`})));pfrom.value=(x.paidFrom||{}).adv||"";pfrom.onchange=()=>{if(pfrom.value)pmode.value="Cash"};
   const dest=el("select",{class:"fin","aria-label":"Deliver to (place)"},...DESTS().map(([k,t])=>el("option",{value:k,text:t})));dest.value=x.dest||"site";
@@ -5336,7 +5341,7 @@ function poEditor(x,id){
     el("div",{class:"form"},el("button",{class:"btn",text:"+ Type an item not on the list",onclick:e=>{e.preventDefault();addRow()}})),
     el("div",{class:"form"},inp("why","Why it's needed (optional)",x.reason||x.notesWhy||"")),
     el("div",{class:"mini",style:"margin-top:10px"},el("b",{text:"3. Delivery & payment"})),
-    el("div",{class:"form"},lab("Deliver to",dest),inp("deliver","Delivery address",x.deliverTo||addrOf(dest.value)),lab("How it gets there",how),inp("eta","Delivery date",x.eta,"date"),inp("etaNote","Delivery time",x.etaNote,"text",{placeholder:"e.g. 8 AM – 12 NN"}),inp("del","Delivery charge ₱",x.delivery||"","number"),lab("Payment terms",pay),lab("Mode of payment *",pmode),lab("Already paid from a cash advance?",pfrom),lab("VAT",vat),lab("How urgent",urg)),totEl,impEl,
+    el("div",{class:"form"},lab("Deliver to",dest),inp("deliver","Delivery address",x.deliverTo||addrOf(dest.value)),lab("How it gets there",how),inp("eta","Delivery date",x.eta,"date"),inp("etaNote","Delivery time",x.etaNote,"text",{placeholder:"e.g. 8 AM – 12 NN"}),inp("del","Delivery charge ₱",x.delivery||"","number"),lab("Payment terms",pay),lab("Mode of payment *",pmode),lab("Balance (other 50%) paid by",balH),lab("Balance due date",balD),lab("Already paid from a cash advance?",pfrom),lab("VAT",vat),lab("How urgent",urg)),totEl,impEl,
     id?"":QI,
     lab("Notes to the supplier (optional)",(()=>{const t=el("textarea",{"aria-label":"Notes"});t.value=x.notes||"";I.notes=t;return t})(),true),
     inp("by","Prepared by",(x.preparedBy||{}).name||((ACCESS[ME]||{}).name||NAMES[ME]||(ROLE==="gm"?"AAT-Gen Manager":""))),err);
@@ -5344,20 +5349,20 @@ function poEditor(x,id){
   (x.items&&x.items.length?x.items:[{}]).forEach(addRow);refreshPick();
   const collect=()=>({project:projSel.value,group:x.group||"",orderIds:x.orderIds||[],fromPending:true,poOrders:!!x.poOrders||!x.group,reqId:x.reqId||"",msgId:x.msgId||"",
     supplier:{name:supIn.value.trim(),addr:I.saddr.value.trim(),contact:I.scontact.value.trim(),phone:I.sphone.value.trim(),email:I.semail.value.trim(),tin:I.stin.value.trim()},
-    quoteRef:I.quote.value.trim(),date:x.date||iso(new Date()),dest:dest.value,deliverTo:I.deliver.value.trim(),how:how.value,eta:I.eta.value,etaNote:I.etaNote.value.trim(),pay:pay.value,payMode:pmode.value,paidFrom:pfrom.value?{adv:pfrom.value,to:pfrom.value==="AAT"?"AAT":((LEDGER[pfrom.value]||{}).to||""),given:pfrom.value==="AAT"?"":((LEDGER[pfrom.value]||{}).given||"")}:null,items:getItems(),delivery:+I.del.value||0,vat:vat.value,
+    quoteRef:I.quote.value.trim(),date:x.date||iso(new Date()),dest:dest.value,deliverTo:I.deliver.value.trim(),how:how.value,eta:I.eta.value,etaNote:I.etaNote.value.trim(),pay:pay.value,payMode:pmode.value,balHow:pay.value==="50% / 50%"?balH.value:"",balDue:pay.value==="50% / 50%"?balD.value:"",paidFrom:pfrom.value?{adv:pfrom.value,to:pfrom.value==="AAT"?"AAT":((LEDGER[pfrom.value]||{}).to||""),given:pfrom.value==="AAT"?"":((LEDGER[pfrom.value]||{}).given||"")}:null,items:getItems(),delivery:+I.del.value||0,vat:vat.value,
     category:cat.value,reason:I.why.value.trim(),urgent:urg.value==="u",notes:I.notes.value.trim(),
     preparedBy:{uid:ME,name:I.by.value.trim(),title:ROLE==="buy"?"Purchasing Officer":ROLE==="gm"?"General Manager":""}});
   const bad=t=>{err.textContent=t;err.style.display="block";toast(t)};
   const check=d=>{err.style.display="none";if(!d.project||!PROJS[d.project]){projSel.focus();bad("Choose the project this PO is for.");return false}if(!d.supplier.name){supIn.focus();bad("Add the supplier.");return false}if(!d.items.length){bad("Add at least one item.");return false}
     const nb=d.items.find(l=>!l.desc||!l.qty||!l.price);if(nb){bad("Every item needs a description, quantity and unit price.");return false}
     if(d.items.some(l=>!l.plan)&&!legacy&&!d.reason&&!boqOn()){I.why.focus();bad("Say why the items not on the BOQ are needed.");return false}
-    if(!d.payMode){pmode.focus();bad("Choose the mode of payment.");return false}if(!d.deliverTo){I.deliver.focus();bad("Add the delivery address.");return false}if(!d.eta){I.eta.focus();bad("Add the delivery date.");return false}return true};
+    if(!d.payMode){pmode.focus();bad("Choose the mode of payment.");return false}if(d.pay==="50% / 50%"&&!/^On delivery/.test(d.balHow||"")&&!d.balDue){balD.focus();bad("Add the date the balance (other 50%) is due.");return false}if(!d.deliverTo){I.deliver.focus();bad("Add the delivery address.");return false}if(!d.eta){I.eta.focus();bad("Add the delivery date.");return false}return true};
   const saveSup=async d=>{try{const k=safeId(d.supplier.name.toLowerCase());const cur_=(SUPPLIERS||{})[k]||{};await db.collection("suppliers").doc(k).set({...cur_,name:d.supplier.name,address:d.supplier.addr||cur_.address||"",contact:d.supplier.contact||cur_.contact||"",phone:d.supplier.phone||cur_.phone||"",email:d.supplier.email||cur_.email||"",tin:d.supplier.tin||cur_.tin||"",updatedAt:Date.now()})}catch(e){}};
   // write the order lines that go with the PO (all wait for the GM)
   const writeOrders=async(d,g,quotes)=>{const oc=ocol(d.project);const ids=[];const now=Date.now();
     for(let n=0;n<d.items.length;n++){const l=d.items[n];const oid_=l.plan?"po-"+l.plan:`adhoc-${g}-${n}`;
       const o={po:l.plan||"",unplanned:!l.plan,bcat:l.bcat||"",...(l.plan?{planAmt:l.planAmt||0}:{category:l.bcat||d.category}),group:g,ogroup:g,dgroup:"d"+g,poNo:d.no||"",supplier:d.supplier.name,orderNo:d.quoteRef,eta:d.eta,dest:d.dest,
-        delivery:{method:d.how,fee:n===0?d.delivery:0,window:d.etaNote},pay:d.pay,reason:d.reason,act:"",item:l.desc,qty:`${l.qty} ${l.unit}`.trim(),unitPrice:l.price,amt:Math.round(l.qty*l.price*100)/100,urgent:d.urgent,
+        delivery:{method:d.how,fee:n===0?d.delivery:0,window:d.etaNote},pay:d.pay,balHow:d.balHow||"",balDue:d.balDue||"",reason:d.reason,act:"",item:l.desc,qty:`${l.qty} ${l.unit}`.trim(),unitPrice:l.price,amt:Math.round(l.qty*l.price*100)/100,urgent:d.urgent,
         status:"pending",orderedOn:iso(new Date()),updatedAt:now,by:ME,...(n===0&&quotes&&quotes.length?{quotes}:{}),...(d.reqId?{reqId:d.reqId}:{}),...(d.msgId?{msgId:d.msgId}:{})};
       await db.collection(oc).doc(oid_).set(o);ids.push([oid_,o])}
     return ids};
@@ -5419,6 +5424,17 @@ function poBtnFor(pid,G){poWatch();const g=G[0][1].group||G[0][0];const x=poForG
   if(!poMine())return "";return el("button",{class:"btn main",text:"📄 Make PO",onclick:()=>{poView=null;poEdit={x:poFromGroup(pid,g,G)};poGo()}})}
 
 // ---- PO screens inside Purchasing ----
+// Dec 2026: 50/50 POs – show deposit vs balance, and let Purchasing / Accounts / GM set how the balance is paid (PDC, bank later, on delivery)
+function poBalBox(x){let i={};try{i=poRowInfo(x)}catch(e){}const half=Math.round((+x.total||0)*50)/100;const b=el("div",{class:"panel",style:"margin:8px 0;border:2px solid #D19B00"});
+  b.append(el("b",{text:"50% / 50% – deposit and balance"}),
+    el("div",{class:"small",style:"font-weight:600",text:i.paid?`✓ Fully paid${i.paid==="paid"?"":" "+fd(i.paid)}`:i.dep?`✓ 50% deposit paid${i.dep==="paid"?"":" "+fd(i.dep)} · balance ${peso(half)} NOT paid yet`:`Not paid yet · deposit ${peso(half)} + balance ${peso(half)}`}),
+    el("div",{class:"small",text:`Balance paid by: ${x.balHow||"not set – treated as on delivery"}${x.balDue?" · due "+fd(x.balDue):""}${/^PDC/.test(x.balHow||"")?(i.pdc?" · PDC #"+i.pdc+" issued":" · PDC not issued yet"):""}`}));
+  if(["buy","acct","gm"].includes(ROLE)&&!i.paid){const h=el("select",{class:"fin","aria-label":"Balance paid by"},...BALHOW.map(v=>el("option",{value:v,text:v})));h.value=x.balHow||BALHOW[0];
+    const d=el("input",{class:"fin",type:"date","aria-label":"Balance due date"});d.value=x.balDue||"";
+    b.append(el("div",{class:"opts"},el("span",{class:"small",text:"Balance paid by"}),h,el("span",{class:"small",text:"due"}),d,el("button",{class:"btn main",text:"Save balance terms",onclick:async e=>{if(!/^On delivery/.test(h.value)&&!d.value){toast("Add the balance due date.");d.focus();return}e.target.disabled=true;
+      try{const up={balHow:h.value,balDue:d.value||""};await db.collection("pords").doc(x.no).update({...up,updatedAt:Date.now()});POS[x.no]={...x,...up};const oc=ocol(x.project);for(const k of x.orderIds||[]){try{await db.collection(oc).doc(k).update({...up,updatedAt:Date.now()})}catch(er){}}
+        try{ALLCACHE.at=0}catch(er){}toast("Saved – Accounts now sees the balance as its own payment.");poGo()}catch(er){toast("Not saved.");e.target.disabled=false}}})))}
+  return b}
 function poDetail(no){const x=POS[no];const box=el("div",{class:"panel"});if(!x){box.append(el("p",{class:"empty",text:"That PO isn't loaded yet."}),el("button",{class:"btn",text:"← Back",onclick:()=>{poView=null;poGo()}}));return box}
   const T=poTotals(x);const st=PO_ST[x.status]||["",""];
   box.append(el("div",{class:"mini"},el("b",{style:"font-size:18px",text:x.no}),el("span",{class:"tag "+st[1],style:"margin-left:8px",text:st[0]})),
@@ -5429,6 +5445,7 @@ function poDetail(no){const x=POS[no];const box=el("div",{class:"panel"});if(!x)
     x.reason?el("div",{class:"small",text:"Why: "+x.reason}):"",
     x.imported?(x.paidOn?el("div",{class:"small",style:"color:var(--done);font-weight:600",text:`✓ Paid ${fd(x.paidOn)}${x.paidBy?" – "+x.paidBy:""}`}):(["gm","acct"].includes(ROLE)?(()=>{const d=el("input",{class:"fin",type:"date","aria-label":"Date paid",value:iso(new Date())});return el("div",{class:"opts"},el("span",{class:"small",style:"font-weight:600",text:"Old PO – not marked paid yet. Date paid:"}),d,el("button",{class:"btn main",text:"✓ Mark paid",onclick:async e=>{e.target.disabled=true;try{await db.collection("pords").doc(x.no).update({paidOn:d.value,paidBy:(ACCESS[ME]||{}).name||NAMES[ME]||"",updatedAt:Date.now()});toast("Marked paid.")}catch(er){toast("Not saved.");e.target.disabled=false}}}))})():el("div",{class:"small",text:"Old PO – not marked paid yet."}))):"",
     x.status==="approved"||x.status==="sent"?el("div",{class:"small",style:"color:var(--done);font-weight:600",text:`✓ Approved by the AAT-Gen Manager ${when(x.approvedAt)}`}):"",
+    x.pay==="50% / 50%"&&!["void","declined"].includes(x.status)?poBalBox(x):"",
     x.sentToSup?el("div",{class:"small",text:`Sent to supplier ${when(x.sentToSup.at)} by ${x.sentToSup.how||""}`}):"",
     x.declineReason?el("div",{class:"small",style:"color:var(--late)",text:"Reason: "+x.declineReason}):"",x.voidReason?el("div",{class:"small",style:"color:var(--late)",text:"Void: "+x.voidReason}):"");
   const f=el("div",{class:"opts",style:"margin-top:8px"});f.append(el("button",{class:"btn main",text:"📄 Download PDF",onclick:()=>poPdf(x)}));
@@ -5480,15 +5497,19 @@ async function oldPosImport(btn){if(!confirm(`Add ${OLDPOS.length} old purchase 
     toast(`${n} old POs added.`)}catch(e){toast("Stopped – "+n+" added. Check the signal and tap again (it skips ones already added).");btn.disabled=false}}
 function poRowInfo(x){const pid=x.project;const O=(ALLORD&&ALLORD[pid])||(pid===P?ORDERS:{})||{};const L=(x.orderIds||[]).map(k=>O[k]).filter(Boolean);
   let paid=x.paidOn||"";L.forEach(o=>{if(o.paidOn&&o.paidOn>paid)paid=o.paidOn});
-  try{Object.values(APV||{}).forEach(a=>{if(a&&a.project===pid&&x.group&&a.group===x.group&&(a.stage==="paid"||apvPaidSync(a))){const d=a.paidAt?iso(new Date(a.paidAt)):"";if(d>paid)paid=d||paid||"paid"}})}catch(e){}
-  try{if(pid===P&&x.group)Object.entries(PAID||{}).forEach(([k,v])=>{if(k.startsWith(x.group+"|")&&v&&v.on&&v.on>paid)paid=v.on})}catch(e){}
+  const half=x.pay==="50% / 50%"&&!paid;let d1="",d2="",pdc=""; // Dec 2026: a 50/50 PO is only "paid" when BOTH halves are paid
+  try{Object.values(APV||{}).forEach(a=>{if(a&&a.project===pid&&x.group&&a.group===x.group&&(a.stage==="paid"||apvPaidSync(a))){const d=a.paidAt?iso(new Date(a.paidAt)):"";
+    if(half&&/\|d1$/.test(a.payKey||""))d1=d||d1||"paid";else if(half&&/\|d2$/.test(a.payKey||""))d2=d||d2||"paid";else if(!half&&d>paid)paid=d||paid||"paid"}})}catch(e){}
+  try{const PDm=pid===P?PAID:(((ALLCACHE||{}).data||{})[pid]||{}).PD;if(x.group&&PDm)Object.entries(PDm||{}).forEach(([k,v])=>{if(!k.startsWith(x.group+"|")||!v||!v.on)return;if(half){if(/\|d1$/.test(k))d1=v.on;else if(/\|d2$/.test(k))d2=v.on}else if(v.on>paid)paid=v.on})}catch(e){}
+  try{const c=x.group&&pdcMap()[x.group+"|d2"];if(c)pdc=c.checkNo||"issued"}catch(e){}
+  let dep="";if(half){if(d1&&d2)paid=(d1>d2?d1:d2);else if(d1||d2)dep=d1||d2}
   const rec=L.length&&L.every(o=>o.receivedOn)?L.map(o=>o.receivedOn).sort().pop():"";
   const ordered=x.approvedAt?iso(new Date(x.approvedAt)):"";
-  return {ordered,paid,rec,eta:x.eta||"",cancelled:L.length&&L.every(o=>o.status==="cancelled")}}
+  return {ordered,paid,dep,pdc,rec,eta:x.eta||"",cancelled:L.length&&L.every(o=>o.status==="cancelled")}}
 function poRepData(){const td=iso(new Date());const mN=/^m(\d+)$/.exec(PORP.per||"");const cust=PORP.per==="custom";const from=PORP.per==="month"?td.slice(0,8)+"01":mN?(()=>{const d=new Date();d.setMonth(d.getMonth()-(+mN[1]));return iso(d)})():PORP.per==="year"?td.slice(0,5)+"01-01":cust?(PORP.from||""):"";const to=cust?(PORP.to||""):"";
   const L=Object.values(POS).filter(x=>!["void","declined"].includes(x.status)&&(!from||(x.date||"")>=from)&&(!to||(x.date||"")<=to)&&(PORP.pid==="all"||x.project===PORP.pid)).map(x=>({x,i:poRowInfo(x)}));
   const by={};L.forEach(r=>(by[r.x.project||"company"]=by[r.x.project||"company"]||[]).push(r));
-  const P_=Object.entries(by).map(([pid,R])=>{R.sort((a,b)=>(a.x.no||"").localeCompare(b.x.no||""));const tot=R.reduce((t,r)=>t+(+r.x.total||0),0);const paid=R.filter(r=>r.i.paid).reduce((t,r)=>t+(+r.x.total||0),0);
+  const P_=Object.entries(by).map(([pid,R])=>{R.sort((a,b)=>(a.x.no||"").localeCompare(b.x.no||""));const tot=R.reduce((t,r)=>t+(+r.x.total||0),0);const paid=R.reduce((t,r)=>t+(r.i.paid?(+r.x.total||0):r.i.dep?(+r.x.total||0)/2:0),0);
     const wait=R.filter(r=>r.x.status==="forgm").reduce((t,r)=>t+(+r.x.total||0),0);return {pid,name:projName(pid),R,tot,paid,unpaid:tot-paid-wait,wait}}).sort((a,b)=>b.tot-a.tot);
   return {P:P_,tot:P_.reduce((t,p)=>t+p.tot,0),paid:P_.reduce((t,p)=>t+p.paid,0),wait:P_.reduce((t,p)=>t+p.wait,0),from,to}}
 const poPerLab={month:"This month",...Object.fromEntries(Array.from({length:12},(_,i)=>["m"+(i+1),`Last ${i+1} month${i?"s":""}`])),year:"This year",all:"All time",custom:"Custom dates (from – to)"};
@@ -5507,7 +5528,7 @@ function poReportView(){poWatch();const box=el("div",{});
         ...p.R.map(({x,i})=>el("tr",{style:"border-bottom:1px solid var(--line);cursor:pointer",onclick:()=>{poView=x.no;poEdit=null;poGo()}},
           el("td",{style:"padding:4px;white-space:nowrap"},el("b",{text:x.no.replace(/^PO-\d{4}-/,"")})),el("td",{style:"padding:4px",text:(x.supplier||{}).name||""}),
           el("td",{style:"padding:4px;white-space:nowrap",text:x.status==="forgm"?"⏳ waiting":fd(i.ordered||x.date)}),el("td",{style:"padding:4px;text-align:right;white-space:nowrap",text:peso(x.total)}),
-          el("td",{style:"padding:4px;white-space:nowrap;"+(i.paid?"color:var(--done)":""),text:i.paid?(i.paid==="paid"?"✓":"✓ "+fd(i.paid)):"–"}),
+          el("td",{style:"padding:4px;white-space:nowrap;"+(i.paid?"color:var(--done)":""),text:i.paid?(i.paid==="paid"?"✓":"✓ "+fd(i.paid)):i.dep?"50% ✓"+(i.dep==="paid"?"":" "+fd(i.dep)):"–"}),
           el("td",{style:"padding:4px;white-space:nowrap;"+(i.rec?"color:var(--done)":(i.eta&&i.eta<iso(new Date())?"color:var(--late)":"")),text:i.rec?"✓ "+fd(i.rec):(i.eta?"due "+fd(i.eta):"–")}))));
       d.append(el("div",{style:"overflow-x:auto"},t));b.append(d)});
     b.append(el("p",{class:"small",text:"Tap a PO to open it. Void and not-approved POs are left out."}));return b};
