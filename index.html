@@ -1337,6 +1337,64 @@ function renderPlan(){
     host.append(d)});
 }
 
+// ---------- 09e: PRICES TO FIND – Jay fills, then GM/Nico adds them to the Cost Library (codes = SketchUp material codes) ----------
+const PRQ_SHEET=2.977; // 1220 × 2440 mm sheet in m²
+const PRQ_ITEMS=[
+ ["BOARDS (cabinets, built-ins)"],
+ ["B-01","Marine plywood, laminated both sides","18 mm · 4×8 ft","sheet","Carpentry & Millwork"],
+ ["B-02","Marine plywood, laminated both sides","12 mm · 4×8 ft","sheet","Carpentry & Millwork"],
+ ["B-03","Marine plywood, laminated both sides","6 mm · 4×8 ft (backs, drawer bottoms)","sheet","Carpentry & Millwork"],
+ ["B-04","PVC board, laminated both sides","18 mm · 4×8 ft","sheet","Carpentry & Millwork"],
+ ["B-05","PVC board, laminated both sides","12 mm · 4×8 ft","sheet","Carpentry & Millwork"],
+ ["B-06","Marine plywood, plain (no laminate)","18 mm · 4×8 ft","sheet","Carpentry & Millwork"],
+ ["L-01","HPL laminate sheet – plain colour","0.8 mm · 4×8 ft","sheet","Carpentry & Millwork"],
+ ["L-02","HPL laminate sheet – woodgrain","0.8 mm · 4×8 ft","sheet","Carpentry & Millwork"],
+ ["E-01","PVC edge banding","1 mm × 22 mm","m","Carpentry & Millwork"],
+ ["E-02","PVC edge banding","2 mm × 22 mm","m","Carpentry & Millwork"],
+ ["WALL PANELS"],
+ ["WP-01","Wall panel, flat (PVC / WPC)","about 6 mm – write the real thickness + panel size","m²","Floor & Wall Finishes"],
+ ["WP-02","Fluted wall panel (WPC)","write the panel size, e.g. 160 × 2900 mm","m²","Floor & Wall Finishes"],
+ ["WP-03","PVC marble sheet (UV board)","3 mm · 4×8 ft","sheet","Floor & Wall Finishes"],
+ ["WP-04","Wood slat acoustic panel (felt back)","write the panel size, e.g. 600 × 2400 mm","pc","Floor & Wall Finishes"],
+ ["MIRRORS + GLASS"],
+ ["M-01","Clear mirror, polished edge","5 mm","m²","Doors, Windows & Glass"],
+ ["M-02","Black mirror","5 mm","m²","Doors, Windows & Glass"],
+ ["M-03","Grey mirror","5 mm","m²","Doors, Windows & Glass"],
+ ["M-04","Bronze mirror","5 mm","m²","Doors, Windows & Glass"],
+ ["G-01","Clear tempered glass","10 mm","m²","Doors, Windows & Glass"],
+ ["G-02","Reeded / fluted glass","5 mm (write tempered price in the note)","m²","Doors, Windows & Glass"],
+ ["G-03","Frosted glass","5 mm","m²","Doors, Windows & Glass"],
+ ["G-04","Black aluminium frame / grid bar for mirrors","write the profile size","m","Doors, Windows & Glass"],
+ ["HARDWARE + LIGHTING"],
+ ["H-01","Soft-close cabinet hinge","Blum / Hettich or equal – write the brand","pc","Carpentry & Millwork"],
+ ["H-02","Full-extension soft-close drawer runner","450 mm","pair","Carpentry & Millwork"],
+ ["H-03","Aluminium handle profile (J-pull)","write the finish","m","Carpentry & Millwork"],
+ ["H-04","LED strip + aluminium profile + driver","cabinet / cove lighting","m","Electrical Works"],
+ ["COUNTERTOPS + PAINT"],
+ ["S-01","Quartz countertop","20 mm · 600 deep","m","Carpentry & Millwork"],
+ ["S-02","Sintered stone countertop","12 mm · 600 deep","m","Carpentry & Millwork"],
+ ["P-01","Interior latex paint (Boysen / Davies)","write the brand + colour range","gal","Painting & Wall Finishes"]];
+let PRQ={},PRQW=0;
+function prqWatch(){if(PRQW||!db)return;PRQW=1;try{db.collection("pricereq").onSnapshot(q=>{const n={};q.docs.forEach(d=>n[d.id]=d.data());PRQ=n;const h=document.getElementById("prqhost");if(h&&!(document.activeElement&&h.contains(document.activeElement)))prqDraw(h)},()=>{})}catch(e){}}
+function priceReqCard(){prqWatch();const items=PRQ_ITEMS.filter(x=>x.length>1);const done=items.filter(x=>PRQ[x[0]]&&+PRQ[x[0]].price>0).length;
+  const d=el("details",{class:"panel grp",style:"border-left:5px solid #11813a;margin-bottom:10px"},el("summary",{},el("b",{text:"💰 Prices to find for the Hub"}),el("span",{class:"small",style:"margin-left:8px",text:`${done} of ${items.length} done`})));
+  d.append(el("p",{class:"small",text:"Ask your suppliers and type the price per unit shown (VAT inclusive, delivered to Subic if possible). Write the supplier and anything different in the note – real thickness, panel size, brand. Tap Save on each line. These prices go into the Cost Library so the Hub can cost the design team's SketchUp models automatically. The code (B-01, M-02…) is the same code the designers use for their textures."}));
+  const h=el("div",{id:"prqhost"});d.append(h);d.addEventListener("toggle",()=>{if(d.open)prqDraw(h)});return d}
+function prqDraw(h){h.replaceChildren();const lib=["gm","pmc"].includes(ROLE);
+  PRQ_ITEMS.forEach(x=>{if(x.length===1){h.append(el("div",{class:"small",style:"font-weight:700;margin:12px 0 4px;letter-spacing:.04em",text:x[0]}));return}
+    const [code,name,spec,unit]=x;const r=PRQ[code]||{};
+    const pr=el("input",{class:"fin n",type:"number",min:"0",step:"0.01",placeholder:"₱ per "+unit,"aria-label":code+" price"});pr.value=r.price||"";
+    const sp=el("input",{class:"fin",placeholder:"Supplier","aria-label":code+" supplier",list:"suplist"});sp.value=r.supplier||"";
+    const nt=el("input",{class:"fin",placeholder:"Note – thickness, size, brand, lead time","aria-label":code+" note"});nt.value=r.note||"";
+    const st=el("span",{class:"small",text:r.price?`✓ ₱${(+r.price).toLocaleString()} / ${unit}`+(unit==="sheet"?` (= ₱${Math.round(r.price/PRQ_SHEET).toLocaleString()} / m²)`:"")+(r.by?` · ${pname(r.by)} ${r.at?fd(iso(new Date(r.at))):""}`:"")+(r.lib?" · in Cost Library":""):""});
+    const sv=el("button",{class:"btn",text:"Save",onclick:async e=>{if(!(+pr.value>0)){toast("Type the price first.");return}e.target.disabled=true;try{await db.collection("pricereq").doc(code).set({code,name,spec,unit,price:+pr.value,supplier:sp.value.trim(),note:nt.value.trim(),by:ME,at:Date.now(),lib:false},{merge:true});toast(code+" saved.")}catch(er){toast("Not saved.")}e.target.disabled=false}});
+    h.append(el("div",{class:"form",style:"align-items:center;border-bottom:1px solid var(--line,#e3e7ea);padding:6px 0"},el("div",{style:"min-width:200px"},el("b",{text:code+" "}),el("span",{text:name}),el("div",{class:"small",text:spec+" · price per "+unit})),pr,sp,nt,sv,st))});
+  if(lib){const ready=PRQ_ITEMS.filter(x=>x.length>1&&PRQ[x[0]]&&+PRQ[x[0]].price>0);
+    h.append(el("div",{class:"opts",style:"margin-top:10px"},el("button",{class:"btn main",text:`➕ Put ${ready.length} priced item${ready.length===1?"":"s"} into the Cost Library`,onclick:async e=>{if(!ready.length){toast("Nothing priced yet.");return}e.target.disabled=true;let n=0;
+      try{for(const x of ready){const [code,name,spec,unit,sec]=x;const r=PRQ[code];const perM2=unit==="sheet";const p=perM2?Math.round(r.price/PRQ_SHEET*100)/100:+r.price;
+        await db.collection("costlib").doc("fin_"+code.replace(/[^A-Za-z0-9]/g,"")).set({name:`${code} ${name} – ${spec}`,code,unit:perM2?"m²":unit,cat:sec,sec,group:"Finish codes",prices:{budget:p,mid:p,premium:p},hrs:0,key:false,starter:false,specs:{},src:{price:+r.price,unit,supplier:r.supplier||"",note:r.note||"",by:r.by||""},updatedAt:Date.now(),by:ME},{merge:true});
+        await db.collection("pricereq").doc(code).set({lib:true},{merge:true});n++}toast(`${n} items in the Cost Library.`)}catch(er){toast("Stopped after "+n+" – not saved.")}e.target.disabled=false}})),
+      el("div",{class:"small",text:"Sheet prices go in per m² (÷ 2.977 m² per 4×8 sheet) so they match the m² the Hub measures from the SketchUp model. Edit budget / premium levels later in Estimates → Cost Library."}))}}
 function renderBuy(){RSEQ++;if(buySub==="plan")buySub="today";
   const v=$("#view");v.replaceChildren();
   if(!db){v.append(el("p",{class:"empty",text:"Purchasing works once you're signed in."}));return}
@@ -1344,6 +1402,7 @@ function renderBuy(){RSEQ++;if(buySub==="plan")buySub="today";
   v.append(el("datalist",{id:"suplist"},...supNames().map(x=>el("option",{value:x}))));
   poWatch();if(poEdit||poView){v.append(poEdit?poEditor(poEdit.x,poEdit.id):poDetail(poView));return}
   const S=buyState();
+  if(["buy","gm","pmc"].includes(ROLE))v.append(priceReqCard());
   const td=cur;const BQ={nq:0};
   // A. approved requests
   const AR=allReqs().filter(r=>(REQST[r.id]||"open")==="approved");
@@ -4764,7 +4823,7 @@ function openWallForm(id,pos){
     return el("div",{class:"wstform"},el("b",{text:lab}),k==="ilc"?el("div",{class:"small",text:"Ticks itself when the wall form is checked."}):"",el("div",{class:"form"},who,el("label",{class:"small fdate"},"Due ",du),el("label",{class:"small fdate"},"% ",pc),el("label",{class:"small"},dn," done / approved"),el("label",{class:"small"},na," not needed for this wall")))});
   const f=el("div",{class:"panel",style:"border:2px solid var(--accent,#1b7190)"},el("b",{text:id?`Edit ${w.code}`:"New wall"}),dl,el("div",{class:"form"},ar,cd,nm,ct,nt),...stRows,
     el("div",{class:"opts"},el("button",{class:"btn main",text:"Save wall",onclick:async e=>{if(!cd.value.trim()){toast("Give it a code, e.g. KIT-W1.");cd.focus();return}
-      const code=cd.value.trim().toUpperCase();if(Object.entries(WALLS).some(([i,x])=>i!==id&&(x.code||"").toUpperCase()===code)){toast(code+" is already used in this project.");return}
+      const code=normCode(cd.value);if(Object.entries(WALLS).some(([i,x])=>i!==id&&normCode(x.code)===code)){toast(code+" is already used in this project.");return}
       const stages={};WSTG.forEach(([k])=>{const s_=S[k];const o={...s_.x,na:s_.na.checked,who:s_.who.value,due:s_.du.value,pct:s_.dn.checked?100:Math.max(0,Math.min(100,+s_.pc.value||0)),done:s_.dn.checked};if(s_.who.value!==(s_.x.who||""))o.assignedAt=Date.now();stages[k]=o});
       const doc_={...w,code,name:nm.value.trim(),area:ar.value.trim(),cat:ct.value,note:nt.value.trim(),stages,updatedAt:Date.now()};
       if(!id){doc_.at=Date.now();doc_.by=ME;if(pos){doc_.x=pos.x;doc_.y=pos.y;doc_.plan=WPLAN}}
@@ -4774,6 +4833,12 @@ function openWallForm(id,pos){
   host.append(f);if(!id&&!cd.value)cd.value="";f.scrollIntoView({behavior:"smooth",block:"center"});(id?nm:ar).focus()}
 // ---------- 26g: SketchUp model (Collada .dae) → sizes, positions, materials, cut list ----------
 const RX_ITEM=/^([A-Z]{2,4}-[A-Z]{1,2}\d{1,2}[A-Z]?)-(\d{1,3})(?:[\s_]+(.*))?$/,RX_WALL=/^([A-Z]{2,4}-[A-Z]{1,2}\d{1,2}[A-Z]?)(?:[\s_]+(.*))?$/;
+// 09d: forgiving names – "LIV W1", "liv_w1", "LIV-W01", "LIVW1" all read as LIV-W1; items "LIV-W1-1", "LIV W1 01" as LIV-W1-01
+function codeParse(s){const s0=String(s||"").replace(/_/g," ").replace(/\s+/g," ").trim();s=s0.toUpperCase();
+  const m=s.match(/^([A-Z]{2,4})[ .\-]+([A-Z]{1,2}) ?0*(\d{1,2}[A-Z]?)(?: ?- ?0*(\d{1,3})| 0*(\d{2,3}))?(?= |$)(?: (.*))?$/)||s.match(/^([A-Z]{2,4})(W)0*(\d{1,2}[A-Z]?)(?: ?- ?0*(\d{1,3})| 0*(\d{2,3}))?(?= |$)(?: (.*))?$/);
+  if(!m)return null;const wall=m[1]+"-"+m[2]+m[3];const n=m[4]||m[5];return {wall,item:n?wall+"-"+n.padStart(2,"0"):null,rest:m[6]?s0.slice(s0.length-m[6].length).trim():""}}
+const normCode=c=>{const p=codeParse(c);return p?p.wall:String(c||"").trim().toUpperCase()};
+const finCode=n=>{const m=String(n||"").toUpperCase().replace(/_/g," ").trim().match(/^([A-Z]{1,2}) ?- ?0*(\d{1,3})(?=[ .\-]|$)|^([A-Z]{1,2})0*(\d{1,3})(?=[ .\-]|$)/);if(!m)return "";const L=m[1]||m[3],N=m[2]||m[4];return L+"-"+N.padStart(2,"0")};
 function daeParse(text,file){
   const doc=new DOMParser().parseFromString(text,"application/xml");if(doc.getElementsByTagName("parsererror").length)throw new Error("not a Collada file");
   const kids=(e,t)=>[...e.children].filter(c=>c.localName===t);const kid=(e,t)=>[...e.children].find(c=>c.localName===t);
@@ -4791,12 +4856,14 @@ function daeParse(text,file){
   const I4=[1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1];
   const nodeM=e=>{let M=I4;for(const c of e.children){if(c.localName==="matrix")M=mul(M,c.textContent.trim().split(/\s+/).map(Number));else if(c.localName==="translate"){const [x,y,z]=c.textContent.trim().split(/\s+/).map(Number);M=mul(M,[1,0,0,x,0,1,0,y,0,0,1,z,0,0,0,1])}else if(c.localName==="scale"){const [x,y,z]=c.textContent.trim().split(/\s+/).map(Number);M=mul(M,[x,0,0,0,0,y,0,0,0,0,z,0,0,0,0,1])}}return M};
   const bb=()=>({mn:[1e18,1e18,1e18],mx:[-1e18,-1e18,-1e18]});const ext=(b,p)=>{for(let i=0;i<3;i++){if(p[i]<b.mn[i])b.mn[i]=p[i];if(p[i]>b.mx[i])b.mx[i]=p[i]}};const ok=b=>b.mx[0]>=b.mn[0];
-  const W={},IT={},MATS={},GBK={},SEEN=new Set();const addA=(o,k,a)=>{o[k]=(o[k]||0)+a};const addB=(o,k,b,a)=>{const x=o[k]=o[k]||[0,0,0,0,0,0];x[b]+=a};let nDup=0;
+  const W={},IT={},MATS={},GBK={},SEEN=new Set(),FIXN={},ODDN={};const addA=(o,k,a)=>{o[k]=(o[k]||0)+a};const addB=(o,k,b,a)=>{const x=o[k]=o[k]||[0,0,0,0,0,0];x[b]+=a};let nDup=0;
   const nm=e=>{let n=(e.getAttribute("name")||"").trim();if(!n||/^(instance|group|component|node|ID)[_ ]?\d+$/i.test(n)||/^ID\d+$/.test(n)){const inn=kid(e,"instance_node");const d=inn&&byId[inn.getAttribute("url")];if(d)n=(d.getAttribute("name")||n).trim()}return n.replace(/_/g," ").trim()};
   let guard=0;
   const walk=(e,M,ctx,depth)=>{if(++guard>2e6||depth>60)return;const Mw=mul(M,nodeM(e));const name=nm(e);const up=name.toUpperCase();let c={...ctx};
-    let m;if((m=up.match(RX_ITEM))){const code=m[1]+"-"+m[2].padStart(2,"0");const it=IT[code]=IT[code]||{wall:m[1],name:(name.match(/^\S+[\s_]+(.*)$/)||[,""])[1].trim(),b:bb(),mats:{},parts:[]};c={...c,item:it,part:null,partM:null,partS:null,wallCode:m[1]}}
-    else if((m=up.match(RX_WALL))&&!ctx.item){const w=W[m[1]]=W[m[1]]||{name:(name.match(/^\S+[\s_]+(.*)$/)||[,""])[1].trim(),b:bb(),ba:bb(),mats:{}};c={...c,wall:w,wallCode:m[1]}}
+    const cp=codeParse(name);const fixN=k=>{if(up!==k&&!up.startsWith(k+" ")&&Object.keys(FIXN).length<60)FIXN[name]=k+(cp.rest?" "+cp.rest:"")};
+    if(cp&&cp.item){const code=cp.item;fixN(code);const it=IT[code]=IT[code]||{wall:cp.wall,name:cp.rest,b:bb(),mats:{},parts:[]};c={...c,item:it,part:null,partM:null,partS:null,wallCode:cp.wall}}
+    else if(cp&&!ctx.item){fixN(cp.wall);const w=W[cp.wall]=W[cp.wall]||{name:cp.rest,b:bb(),ba:bb(),mats:{}};c={...c,wall:w,wallCode:cp.wall}}
+    else if(!ctx.item&&!ctx.wall&&name&&/(^|[ .\-])W ?-?\d/i.test(name)&&Object.keys(ODDN).length<40)ODDN[name]=1
     else if(ctx.item&&!ctx.part&&depth>ctx.itemDepth){const p={name:name||"part",b:bb(),mats:{}};ctx.item.parts.push(p);const S=[0,1,2].map(i=>Math.hypot(Mw[i],Mw[4+i],Mw[8+i]));c={...c,part:p,partM:I4,partS:S}}
     if(c.item&&c.item!==ctx.item)c.itemDepth=depth;
     const MpNext=c.part&&c.part===ctx.part?mul(ctx.partM,nodeM(e)):c.part?I4:null;
@@ -4829,11 +4896,11 @@ function daeParse(text,file){
     items[code]={wall:it.wall,name:it.name,w:mm(it.b.mx[ax]-it.b.mn[ax]),h:mm(it.b.mx[UP]-it.b.mn[UP]),d:mm(it.b.mx[ox]-it.b.mn[ox]),
       x:wl?Math.max(0,mm(it.b.mn[ax])-wl.mn[ax]):"",y:wl?Math.max(0,mm(it.b.mn[UP])-wl.mn[UP]):"",mat:(top(it.mats)[0]||[""])[0],mats:r2(it.mats),two:twoSide(it.bk),parts:Object.values(parts).slice(0,80)}});
   const wallsMats={};Object.values(items).forEach(it=>{if(!walls[it.wall])wallsMats[it.wall]=1});
-  return {file,at:Date.now(),walls,items,mats:r2(MATS),two:twoSide(GBK),nDup,wallsNoGroup:Object.keys(wallsMats),nItems:Object.keys(items).length,nWalls:Object.keys(walls).length}}
+  return {file,at:Date.now(),walls,items,mats:r2(MATS),two:twoSide(GBK),nDup,wallsNoGroup:Object.keys(wallsMats),nItems:Object.keys(items).length,nWalls:Object.keys(walls).length,fixNames:Object.entries(FIXN).map(([from,to])=>({from,to})),oddNames:Object.keys(ODDN)}}
 // apply the model to one wall's form – Hub rows marked src:"model", team rows untouched
 function modelMergeForm(f,M,code){f=JSON.parse(JSON.stringify(f||{}));const wl=M.walls[code];const its=Object.entries(M.items).filter(([,x])=>x.wall===code);let n=0;
   if(wl){if(wl.len)f.len=wl.len;if(wl.ht)f.ht=wl.ht}f.items=f.items||[];
-  its.forEach(([c,x])=>{let r=f.items.find(i=>(i.code||"").toUpperCase()===c);const m={w:x.w,h:x.h,d:x.d};
+  its.forEach(([c,x])=>{let r=f.items.find(i=>{const q=codeParse(i.code);return (q&&q.item?q.item:(i.code||"").toUpperCase())===c});const m={w:x.w,h:x.h,d:x.d};
     if(!r){r={code:c,item:x.name||"",w:"",h:"",d:"",finish:"",dd:"",by:"",dwg:"",x:"",y:""};f.items.push(r)}
     Object.assign(r,{w:x.w,h:x.h,d:x.d,x:x.x,y:x.y,src:"model",m});if(!r.item)r.item=x.name||"";if(!r.finish)r.finish=x.mat||"";n++});
   f.items.sort((a,b)=>(a.code||"").localeCompare(b.code||"",undefined,{numeric:true}));return {f,n}}
@@ -4842,7 +4909,7 @@ let MODEL={};
 async function loadModel(pid){try{const d=await db.collection(dcol(pid,"meta")).doc("model").get();MODEL[pid]=d.exists?d.data():null}catch(e){MODEL[pid]=MODEL[pid]||null}return MODEL[pid]}
 const canModel=()=>["gm","head","arch","appr"].includes(ROLE);
 async function modelApplyAll(pid,M){const D=await loadWalls(pid);const done=[],skip=[];
-  for(const [id,w] of Object.entries(D.walls||{})){const code=(w.code||"").toUpperCase();if(!M.walls[code]&&!Object.values(M.items).some(x=>x.wall===code))continue;const f0=wfOf(w);
+  for(const [id,w] of Object.entries(D.walls||{})){const code=normCode(w.code);if(!M.walls[code]&&!Object.values(M.items).some(x=>x.wall===code))continue;const f0=wfOf(w);
     if(f0.status==="ok"||f0.rel){skip.push(code);continue}
     const {f,n}=modelMergeForm(f0,M,code);const parts={};Object.entries(M.items).filter(([,x])=>x.wall===code).forEach(([c,x])=>parts[c]=x.parts);
     await db.collection(dcol(pid,"dwalls")).doc(id).update({form:f,model:{at:M.at,file:M.file,by:M.by||"",mats:(M.walls[code]||{}).mats||{},two:(M.walls[code]||{}).two||{},parts,items:n},updatedAt:Date.now()});done.push(code)}
@@ -4851,13 +4918,14 @@ function modelBox(pid,pn){const M=MODEL[pid];const box=el("details",{class:"pane
   box.append(el("div",{class:"small",text:"Upload the model and the Hub fills in the item sizes and positions in every wall form, the material quantities and a draft cut list. The team checks every number before sending for check."}));
   box.append(el("details",{class:"dfaq"},el("summary",{text:"How to export + name things in SketchUp (read this first)"}),el("div",{class:"small",style:"line-height:1.6"},
     el("div",{text:"EXPORT: File → Export → 3D Model → COLLADA (.dae). Options: tick ‘Preserve component hierarchies’ and ‘Triangulate all faces’; untick ‘Export texture maps’, ‘Export hidden geometry’ and ‘Export edges’ (smaller file)."}),
-    el("div",{text:"WALL: one group per wall, named with its Hub code, e.g. LIV-W1 (you may add words after a space: LIV-W1 TV wall)."}),
+    el("div",{text:"WALL: one group per wall, named with its Hub code, e.g. LIV-W1 (you may add words after a space: LIV-W1 TV wall). LIV W1, liv_w1 and LIV-W01 also work – the Names check below shows anything it could not read. Use 📋 Copy all wall codes so nobody has to type them."}),
     el("div",{text:"ITEM: one group or component per item, named wall code + item number + name, e.g. LIV-W1-01 TV console. Put it inside the wall group or anywhere – the code links it."}),
     el("div",{text:"PARTS: inside each item, every panel / board its own group or component (side panel, top, shelf…). The Hub lists them as the draft cut list."}),
-    el("div",{text:"MATERIALS: name them like the finish, e.g. F-01 Oak veneer, Stone tile Calacatta. The Hub uses the names for the finish and the quantities."}),
+    el("div",{text:"MATERIALS: START every material name with its finish code, e.g. F-01 Oak veneer, P-01 White paint, T-01 Calacatta tile. Same code = same finish everywhere. The code is what links the m² to the estimate (💰 Finishes → estimate below)."}),
     el("div",{text:"Every time the model changes, upload it again – it replaces the old one. Walls already Approved for Fabrication are never changed."}))));
   if(M){const mt=Object.entries(M.mats||{}).slice(0,25);if(mt.length)box.append(el("div",{class:"small",style:"font-weight:700;margin-top:6px",text:"Materials in the model (surface area, m² – GENERATED BY THE HUB, Purchasing adds waste):"}),wfTable(["Material","m²"],mt.map(([k,v])=>[k,v.toFixed(2)+((M.two||{})[k]!=null?` ⚠ painted on both sides – one side ${(+M.two[k]).toFixed(2)}`:"")])));if(Object.keys(M.two||{}).length)box.append(el("div",{class:"small",style:"color:#b3261e;margin-top:4px",text:"⚠ = the material is on the front AND the back (usually the whole group was painted). The m² counts every face. If only the front is finished, paint the FACE, not the group, and upload again – or use the one-side figure."}));
-    const noW=pid!==WP?[]:Object.keys(M.walls).filter(k=>!Object.values(WALLS).some(w=>(w.code||"").toUpperCase()===k));if(noW.length)box.append(el("div",{class:"wfgap",text:"⚠ In the model but not in the Hub: "+noW.join(", ")+" – add these walls (same code) or fix the group names."}))}
+    const noW=pid!==WP?[]:Object.keys(M.walls).filter(k=>!Object.values(WALLS).some(w=>normCode(w.code)===k));if(noW.length)box.append(el("div",{class:"wfgap",text:"⚠ In the model but not in the Hub: "+noW.join(", ")+" – add these walls (same code) or fix the group names."}))}
+  if(M){box.append(nameCheckBox(pid,M),finishBox(pid,M))}
   if(canModel()){const fi=el("input",{type:"file",accept:".dae,model/vnd.collada+xml","aria-label":"Collada file"});const st=el("div",{class:"small"});
     const go=el("button",{class:"btn main",text:M?"⬆ Upload the new model":"⬆ Upload the model",onclick:async e=>{const f=fi.files[0];if(!f){toast("Choose the .dae file first.");return}if(!/\.dae$/i.test(f.name)){toast("It must be a .dae (Collada) file.");return}
       if(f.size>600*1024*1024){toast("The file is over 600 MB – export one floor at a time.");return}e.target.disabled=true;
@@ -4871,8 +4939,39 @@ function modelBox(pid,pn){const M=MODEL[pid];const box=el("details",{class:"pane
     box.append(el("div",{class:"form"},fi,go),st);
     if(M&&M.stored)box.append(el("div",{class:"opts"},el("button",{class:"btn",text:"⬇ Download the model file",onclick:async()=>{try{const u=await firebase.storage().ref(`models/${pid}/model.dae`).getDownloadURL();window.open(u,"_blank")}catch(e){toast("Couldn't get the file.")}}})))}
   return box}
+// 09d: names check + finishes → estimate (SketchUp model)
+function nameCheckBox(pid,M){const d=el("details",{class:"dfaq"});const fx=M.fixNames||[],od=M.oddNames||[];
+  const hub=pid===WP?Object.values(WALLS).map(w=>normCode(w.code)).filter(Boolean):[];
+  const missing=hub.filter(c=>!M.walls[c]&&!Object.values(M.items||{}).some(x=>x.wall===c));
+  const badM=Object.keys(M.mats||{}).filter(k=>!finCode(k));
+  const n=fx.length+od.length+missing.length+badM.length;
+  d.append(el("summary",{text:n?`🔤 Names check – ${n} to look at`:"🔤 Names check – every name read ✓"}));
+  const L=(t,arr)=>{if(arr.length)d.append(el("div",{class:"small",style:"font-weight:700;margin-top:6px",text:t}),el("div",{class:"small",style:"line-height:1.6",text:arr.join(" · ")}))};
+  L("✓ Read by the Hub, but please rename to the exact code next time:",fx.map(x=>`“${x.from}” → ${x.to}`));
+  L("⚠ Could not read these group names – rename to the wall code (LIV-W1) or item code (LIV-W1-01 TV console):",od.map(x=>`“${x}”`));
+  L("⚠ Walls in the Hub but not found in the model:",missing);
+  L("⚠ Materials without a finish code – rename them like F-01 Oak veneer, P-01 White paint:",badM);
+  const codes=pid===WP?Object.values(WALLS).filter(w=>w.code).map(w=>normCode(w.code)+(w.name?" "+w.name:"")).sort((a,b)=>a.localeCompare(b,undefined,{numeric:true})):[];
+  if(codes.length)d.append(el("button",{class:"btn",style:"margin-top:6px",text:"📋 Copy all wall codes (paste into SketchUp / AutoCAD)",onclick:async()=>{try{await navigator.clipboard.writeText(codes.join("\n"));toast(`Copied ${codes.length} wall codes.`)}catch(e){toast("Couldn't copy.")}}}));
+  if(n)d.open=true;return d}
+function finishBox(pid,M){try{estWatch()}catch(e){}const d=el("details",{class:"dfaq"});
+  const G={};Object.entries(M.mats||{}).forEach(([k,v])=>{const c=finCode(k);if(!c)return;const one=(M.two||{})[k];const g=G[c]=G[c]||{names:[],m2:0};g.names.push(k);g.m2+=one!=null?+one:+v});
+  const codes=Object.keys(G).sort((a,b)=>a.localeCompare(b,undefined,{numeric:true}));
+  d.append(el("summary",{text:`💰 Finishes → estimate (${codes.length} finish code${codes.length===1?"":"s"})`}));
+  if(!codes.length){d.append(el("div",{class:"small",text:"No finish codes in the model yet. Start each SketchUp material name with its finish code, e.g. F-01 Oak veneer – then the Hub can add up and price each finish."}));return d}
+  d.append(el("div",{class:"small",text:"The Hub adds up the m² of each finish code from the model (one side only where both sides were painted). Link each code to a Cost Library item to see the material cost at the mid-range price. Purchasing still adds waste."}));
+  const tb=el("div",{});d.append(tb);
+  const draw=async()=>{let map={};try{const s_=await db.collection(dcol(pid,"meta")).doc("finishes").get();map=(s_.exists&&s_.data().map)||{}}catch(e){}
+    tb.replaceChildren();let tot=0;const lib=Object.entries(LIB||{}).sort((a,b)=>(a[1].name||"").localeCompare(b[1].name||""));
+    codes.forEach(c=>{const g=G[c];const sel=el("select",{class:"fin","aria-label":c+" – Cost Library item"},el("option",{value:"",text:"Link to a Cost Library item…"}),...lib.map(([id,x])=>el("option",{value:id,text:`${x.name} (${x.unit||"?"})`})));const auto=(lib.find(([,x])=>x.code===c)||[])[0]||"";if(!map[c]&&auto)map[c]=auto;sel.value=map[c]||"";if(!canModel())sel.disabled=true;
+      const Lb=LIB[map[c]];const p=Lb?+((Lb.prices||{}).mid)||0:0;const per=!!Lb&&/m2|m²|sqm|sq\.? ?m/i.test(Lb.unit||"");const cost=per?p*g.m2:0;tot+=cost;
+      sel.onchange=async()=>{try{await db.collection(dcol(pid,"meta")).doc("finishes").set({map:{[c]:sel.value},at:Date.now(),by:ME},{merge:true});toast(c+" linked.");draw()}catch(e){toast("Not saved.")}};
+      tb.append(el("div",{class:"form",style:"align-items:center"},el("b",{text:c}),el("span",{class:"small",text:`${g.names.join(", ")} – ${g.m2.toFixed(2)} m²`}),sel,
+        el("span",{class:"small",text:Lb?(per?`${g.m2.toFixed(2)} m² × ₱${p.toLocaleString()} = ₱${Math.round(cost).toLocaleString()}`:`Linked – the unit is “${Lb.unit||"?"}”, not m², so check the quantity by hand.`):"Not linked yet."})))});
+    if(tot)tb.append(el("div",{style:"font-weight:700;margin-top:6px",text:`Finishes material cost (m² items, mid-range): ₱${Math.round(tot).toLocaleString()}`}))};
+  d.addEventListener("toggle",()=>{if(d.open)draw()});return d}
 // wall card: fill one wall from the model
-function modelWallBox(id,w){const M=MODEL[WP];const code=(w.code||"").toUpperCase();if(!M)return "";const has=M.walls[code]||Object.values(M.items).some(x=>x.wall===code);
+function modelWallBox(id,w){const M=MODEL[WP];const code=normCode(w.code);if(!M)return "";const has=M.walls[code]||Object.values(M.items).some(x=>x.wall===code);
   const f=wfOf(w);const b=el("div",{class:"small",style:"margin-top:6px"});
   if(w.model)b.append(el("div",{text:`🤖 ${w.model.items||0} item${w.model.items===1?"":"s"} filled by the HUB from ${w.model.file} (${fd(iso(new Date(w.model.at)))}) – check every size against the site.`}));
   if(has&&canModel()&&f.status!=="ok"&&!f.rel&&(!w.model||w.model.at!==M.at))b.append(el("button",{class:"btn",text:"⬇ Fill this wall from the model",onclick:async e=>{e.target.disabled=true;try{const {f:nf,n}=modelMergeForm(f,M,code);const parts={};Object.entries(M.items).filter(([,x])=>x.wall===code).forEach(([c,x])=>parts[c]=x.parts);
