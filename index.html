@@ -4260,10 +4260,66 @@ const DINTRO={overview:["PROJECTS STATUS","every design project and how far it i
 function dBox(k,t,d,big){return el("button",{class:"dbox"+(big?" big":""),onclick:()=>{dSub=k;renderDesignStudio()}},el("div",{class:"dboxt",text:t}),el("div",{class:"dboxd",text:d}))}
 let AWC={at:0,data:null};
 async function allWallsCached(force){if(!force&&AWC.data&&Date.now()-AWC.at<300000)return AWC.data;const d=await loadAllWalls();AWC={at:Date.now(),data:d};return d}
+// ---- DESIGN REVIEW QUEUE (Dec 2026): designers send work here instead of Viber; it waits for AAT until approved or sent back ----
+const DRV_KINDS=["Floor plan","3D massing","Perspective / render","Elevation / wall sheet","Construction drawings","Fabrication drawings","Revision","Other"];
+let DRV={at:0,list:[]};
+async function dRevLoad(force){if(!force&&DRV.at&&Date.now()-DRV.at<60000)return DRV.list;const s=await db.collection("dreview").orderBy("at","desc").limit(150).get();DRV={at:Date.now(),list:s.docs.map(d=>({id:d.id,...d.data()}))};return DRV.list}
+const DRV_ST={pending:["⏳ Waiting for AAT","warn"],ok:["✓ Approved","ok"],changes:["✏️ Changes needed","due"]};
+function dRevTitle(r){return `${r.pname} – ${r.kind}${r.area?" – "+r.area:""}${r.ver>1?" (v"+r.ver+")":""}`}
+function dRevForm(pre,onDone){pre=pre||{};const box=el("div",{class:"askbox"});const L=(t,x)=>el("label",{class:"small lbl"},el("span",{text:t}),x);
+  const DPs=wallProjs().filter(([,c])=>isDesignProj(c)&&!/practice/i.test(c.name||""));
+  const ps=el("select",{class:"fin","aria-label":"Project"},el("option",{value:"",text:"– choose the project –"}),...DPs.map(([id,c])=>el("option",{value:id,text:c.name})));ps.value=pre.pid||"";
+  const kd=el("select",{class:"fin","aria-label":"What is it"},...DRV_KINDS.map(k=>el("option",{value:k,text:k})));kd.value=pre.kind||DRV_KINDS[0];
+  const ar=el("input",{class:"fin",placeholder:"Area / room / wall (e.g. Dining – wall W3)","aria-label":"Area"});ar.value=pre.area||"";
+  const nt=el("textarea",{placeholder:pre.id?"What you changed since the last version (answer each of AAT's comments)":"What AAT should check (optional)"});
+  const files=[];const fl=el("div",{class:"small"});const fin=el("input",{type:"file",multiple:true,accept:"image/*,application/pdf",class:"phinput","aria-label":"Files"});
+  fin.onchange=async()=>{for(const f of [...fin.files]){try{files.push(await fileToAttach(f));fl.textContent="✓ "+files.map(x=>x.name).join(", ")}catch(e){fl.textContent="✗ "+e.message}}fin.value=""};
+  const st=el("div",{class:"small"});
+  box.append(el("div",{class:"mini"},el("b",{text:pre.id?"📤 Send the revised version to AAT":"📤 Send work to AAT for review"})),el("div",{class:"small",text:"Renders, perspectives, floor plans and drawings go here – not on Viber. It stays on AAT's list until she approves it or sends it back with comments."}),
+    el("div",{class:"form"},L("Project",ps),L("What is it",kd),L("Area / wall (optional)",ar)),nt,el("div",{class:"opts"},el("label",{class:"btn phbtn"},"📎 Add images / PDF",fin)),fl,
+    el("div",{class:"opts"},el("button",{class:"btn main",text:"Send to AAT",onclick:async e=>{if(!ps.value){ps.focus();st.textContent="Choose the project.";return}if(!files.length){st.textContent="Add at least one image or PDF.";return}
+      e.target.disabled=true;st.textContent="Sending…";
+      try{const ids=[];for(const f of files)ids.push(await saveAttachment(f));const L_=await dRevLoad(true);const key=x=>`${x.pid}|${x.kind}|${String(x.area||"").trim().toLowerCase()}`;
+        const r={pid:ps.value,pname:(PROJS[ps.value]||{}).name||"",kind:kd.value,area:ar.value.trim(),note:nt.value.trim(),files:ids,fileNames:files.map(f=>f.name),by:ME,byName:myName()||ROLES[ROLE]||"",role:ROLE,at:Date.now(),status:"pending",prev:pre.id||""};
+        r.ver=1+L_.filter(x=>key(x)===key(r)).length;const id="rv"+Date.now();await db.collection("dreview").doc(id).set(r);
+        if(pre.id)try{await db.collection("dreview").doc(pre.id).update({superseded:id})}catch(_){}
+        await poMsg("gm",`🎨 For your review: ${dRevTitle(r)}`,`From ${r.byName}.${r.note?"\n"+r.note:""}\nOpen Silong Hub → Design to approve or send back.`,r.pid);
+        DRV.at=0;toast("Sent – AAT will review it in the Hub.");onDone&&onDone()}catch(er){st.textContent="Not sent – try again.";e.target.disabled=false}}}),el("button",{class:"btn",text:"Cancel",onclick:()=>box.remove()})),st);
+  return box}
+function dRevCard(r,onDone){const s=DRV_ST[r.status]||["",""];const c=el("div",{class:"item"+(r.status==="pending"?" need":"")});
+  c.append(el("div",{},el("b",{text:dRevTitle(r)}),el("span",{class:"tag "+s[1],style:"margin-left:6px",text:s[0]})),
+    el("div",{class:"small",text:`${r.byName||""} · sent ${new Date(r.at).toLocaleString("en-GB",{day:"numeric",month:"short",hour:"numeric",minute:"2-digit"})}${r.status==="pending"?" · waiting "+Math.max(0,Math.floor((Date.now()-r.at)/36e5))+" h":""}`}),
+    r.note?el("div",{class:"mini",style:"white-space:pre-wrap",text:r.note}):"",attachButtons(r.files||[]),
+    r.comment||r.decAt?el("div",{class:"mini",style:"white-space:pre-wrap;margin-top:4px;border-left:3px solid #D19B00;padding-left:8px"},el("b",{text:`AAT${r.decAt?" ("+new Date(r.decAt).toLocaleString("en-GB",{day:"numeric",month:"short"})+")":""}: `}),r.comment||(r.status==="ok"?"Approved.":"")):"",
+    r.superseded?el("div",{class:"small",text:"↳ A revised version was sent."}):"");
+  if(ROLE==="gm"&&r.status==="pending"){const cm=el("textarea",{placeholder:"Comments for the designer (required for changes)"});const st=el("div",{class:"small"});
+    const decide=async(status,e)=>{const t=cm.value.trim();if(status==="changes"&&!t){cm.focus();st.textContent="Write what needs to change.";return}e.target.disabled=true;
+      try{await db.collection("dreview").doc(r.id).update({status,comment:t,decAt:Date.now(),decBy:ME});
+        await poMsg(r.role||"arch",`${status==="ok"?"✓ Approved":"✏️ Changes needed"}: ${dRevTitle(r)} (for ${r.byName})`,`${t||"Approved – go ahead with the next step."}${status==="changes"?"\n\nOpen Silong Hub → Design → your submission → Send the revised version.":""}`,r.pid);
+        DRV.at=0;toast(status==="ok"?"Approved – the designer is told.":"Sent back with your comments.");onDone&&onDone()}catch(er){st.textContent="Not saved.";e.target.disabled=false}};
+    c.append(cm,el("div",{class:"opts"},el("button",{class:"btn main",text:"✓ Approve",onclick:e=>decide("ok",e)}),el("button",{class:"btn",text:"✏️ Changes needed",onclick:e=>decide("changes",e)})),st)}
+  if(r.by===ME&&r.status==="changes"&&!r.superseded)c.append(el("div",{class:"opts"},el("button",{class:"btn main",text:"📤 Send the revised version",onclick:ev=>{const h=ev.target.parentNode;if(h.querySelector(".askbox"))return;h.append(dRevForm(r,onDone))}})));
+  return c}
+async function dReviewMenu(w,my){let L=[];try{L=await dRevLoad()}catch(e){return}if(my!==RSEQ)return;const re=()=>renderDesignStudio();
+  const live=L.filter(r=>!r.superseded||r.status==="pending");const pend=live.filter(r=>r.status==="pending").sort((a,b)=>a.at-b.at);
+  if(DESIGN_ROLES.includes(ROLE)){const mine=live.filter(r=>r.by===ME).slice(0,8);
+    const b=el("div",{class:"dcat yours"},el("div",{class:"dcath",text:"📤 SEND WORK TO AAT FOR REVIEW"}),el("div",{class:"dcatd",text:"Every render, perspective, floor plan or drawing for AAT goes here – not on Viber."}));
+    const hb=el("div",{});b.append(el("div",{class:"opts"},el("button",{class:"btn main",text:"+ Send work for review",onclick:()=>{if(!hb.children.length)hb.append(dRevForm(null,re))}})),hb);
+    const ch=mine.filter(r=>r.status==="changes"&&!r.superseded);if(ch.length)b.append(el("div",{class:"small",style:"font-weight:700;color:var(--late);margin-top:6px",text:`✏️ ${ch.length} sent back to you with changes – fix and send the revised version.`}));
+    mine.forEach(r=>b.append(dRevCard(r,re)));w.append(b);
+    // still waiting after a day → remind AAT on Telegram (once a day per item)
+    for(const r of pend.filter(x=>x.by===ME&&Date.now()-x.at>864e5&&Date.now()-(x.tgAt||x.at)>864e5)){try{tgGM(`⏳ Still waiting for your review: ${dRevTitle(r)}`,`Sent ${Math.floor((Date.now()-r.at)/864e5)} day(s) ago by ${r.byName}. Open Silong Hub → Design.`);await db.collection("dreview").doc(r.id).update({tgAt:Date.now()})}catch(e){}}}
+  if(["gm","head","arch"].includes(ROLE)){const b=el("div",{class:"dcat "+(pend.length?"warn":"")},el("div",{class:"dcath",text:pend.length?`🟡 WAITING FOR AAT'S REVIEW – ${pend.length}`:"✓ NOTHING WAITING FOR AAT'S REVIEW"}),el("div",{class:"dcatd",text:ROLE==="gm"?"Oldest first. Approve, or send back with comments – the designer is told straight away.":"Work the designers have sent to AAT."}));
+    pend.forEach(r=>b.append(dRevCard(r,re)));
+    const done=live.filter(r=>r.status!=="pending").slice(0,10);if(done.length){const d=el("details",{style:"margin-top:6px"},el("summary",{class:"small",text:`Recently reviewed (${done.length})`}));done.forEach(r=>d.append(dRevCard(r,re)));b.append(d)}
+    w.append(b)}}
+function dRevHomeCard(){const c=el("div",{class:"panel gmcat",style:"margin-top:12px;cursor:pointer"},el("div",{style:"display:flex;align-items:center;gap:8px;padding:12px 0"},el("span",{style:"font-weight:700;font-size:17px",text:"🎨 Design – waiting for your review"}),el("span",{class:"small",style:"margin-left:auto",text:"…"})));
+  c.onclick=()=>{dSub="menu";switchTab("design")};dRevLoad().then(L=>{const n=L.filter(r=>r.status==="pending").length;const s_=c.querySelector(".small");s_.textContent=n?`${n} to review ›`:"nothing waiting";if(n){s_.style.color="var(--late)";s_.style.fontWeight="700"}}).catch(()=>{});return c}
 async function dMenuRender(v,my){
   const w=el("div",{class:"dmenu"});v.append(w);
   let A=[];try{A=await allWallsCached()}catch(e){}if(my!==RSEQ)return;
   const td=iso(new Date());const R=stageRows(A).filter(r=>!r.done&&r.pct<100);
+  await dReviewMenu(w,my);if(my!==RSEQ)return;
   // your work
   const mine=R.filter(r=>r.who===ME).sort((a,b)=>(a.due||"9999").localeCompare(b.due||"9999"));
   if(mine.length||DESIGN_ROLES.includes(ROLE)){const b=el("div",{class:"dcat yours"},el("div",{class:"dcath",text:"👤 YOUR WORK"}),el("div",{class:"dcatd",text:mine.length?"Late ones first. Tap one to open the wall.":"Nothing is assigned to you yet – ask Joma or AAT."}));
@@ -5203,7 +5259,7 @@ function designHomeCard(){if(!db)return null;const td=iso(new Date());
   if(["gm","head"].includes(ROLE)||(ROLE==="arch")){const D=designers();if(!D.length)return null;
     const d=el("details",{class:"panel gmcat",style:"margin-top:12px"},el("summary",{},el("span",{style:"font-weight:700;font-size:17px",text:"🎨 Design team today"}),el("span",{class:"small",style:"margin-left:auto",text:"…"})));
     loadDayReports(td).then(R=>{const n=D.filter(p=>R[p.id]).length;const s_=d.querySelector("summary .small");s_.textContent=`${n}/${D.length} reports sent`+(n<D.length&&dNowHM()>DREP_DUE?" ⚠":"");});
-    let built=false;d.addEventListener("toggle",async()=>{if(!d.open||built)return;built=true;d.append(await reportsBoard(td),el("div",{class:"opts"},el("button",{class:"btn",text:"Open the Design tab →",onclick:()=>{dSub="team";switchTab("design")}})))});return d}
+    let built=false;d.addEventListener("toggle",async()=>{if(!d.open||built)return;built=true;d.append(await reportsBoard(td),el("div",{class:"opts"},el("button",{class:"btn",text:"Open the Design tab →",onclick:()=>{dSub="team";switchTab("design")}})))});return ROLE==="gm"?el("div",{},dRevHomeCard(),d):d}
   return null}
 
 
