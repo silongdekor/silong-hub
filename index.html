@@ -4266,6 +4266,9 @@ let DRV={at:0,list:[]};
 async function dRevLoad(force){if(!force&&DRV.at&&Date.now()-DRV.at<60000)return DRV.list;const s=await db.collection("dreview").orderBy("at","desc").limit(150).get();DRV={at:Date.now(),list:s.docs.map(d=>({id:d.id,...d.data()}))};return DRV.list}
 const DRV_ST={pending:["⏳ Waiting for AAT","warn"],ok:["✓ Approved","ok"],changes:["✏️ Changes needed","due"]};
 function dRevTitle(r){return `${r.pname} – ${r.kind}${r.area?" – "+r.area:""}${r.ver>1?" (v"+r.ver+")":""}`}
+async function dRevImg(f){const url=URL.createObjectURL(f);try{const img=await new Promise((ok,no)=>{const i=new Image();i.onload=()=>ok(i);i.onerror=no;i.src=url});
+  for(const [mx,q] of [[2400,.82],[2000,.78],[1700,.72],[1400,.65]]){const k=Math.min(1,mx/Math.max(img.width,img.height));const w=Math.round(img.width*k),h=Math.round(img.height*k);const cv=document.createElement("canvas");cv.width=w;cv.height=h;const c=cv.getContext("2d");c.fillStyle="#fff";c.fillRect(0,0,w,h);c.drawImage(img,0,0,w,h);const d=cv.toDataURL("image/jpeg",q);if(d.length<1400000)return {data:d,name:f.name.replace(/\.[^.]+$/,"")+".jpg",type:"image/jpeg"}}
+  throw new Error(`"${f.name}" is too big – export it smaller.`)}catch(e){if(e&&e.message&&/too big/.test(e.message))throw e;throw new Error(`"${f.name}" couldn't be read – on iPhone, take a screenshot of it and attach the screenshot.`)}finally{URL.revokeObjectURL(url)}}
 function dRevForm(pre,onDone){pre=pre||{};const box=el("div",{class:"askbox"});const L=(t,x)=>el("label",{class:"small lbl"},el("span",{text:t}),x);
   const DPs=wallProjs().filter(([,c])=>isDesignProj(c)&&!/practice/i.test(c.name||""));
   const ps=el("select",{class:"fin","aria-label":"Project"},el("option",{value:"",text:"– choose the project –"}),...DPs.map(([id,c])=>el("option",{value:id,text:c.name})));ps.value=pre.pid||"";
@@ -4273,7 +4276,8 @@ function dRevForm(pre,onDone){pre=pre||{};const box=el("div",{class:"askbox"});c
   const ar=el("input",{class:"fin",placeholder:"Area / room / wall (e.g. Dining – wall W3)","aria-label":"Area"});ar.value=pre.area||"";
   const nt=el("textarea",{placeholder:pre.id?"What you changed since the last version (answer each of AAT's comments)":"What AAT should check (optional)"});
   const files=[];const fl=el("div",{class:"small"});const fin=el("input",{type:"file",multiple:true,accept:"image/*,application/pdf",class:"phinput","aria-label":"Files"});
-  fin.onchange=async()=>{for(const f of [...fin.files]){try{files.push(await fileToAttach(f));fl.textContent="✓ "+files.map(x=>x.name).join(", ")}catch(e){fl.textContent="✗ "+e.message}}fin.value=""};
+  // drawings need to stay readable: images are kept sharp (up to 2400 px) and get no stamp over the title block
+  fin.onchange=async()=>{for(const f of [...fin.files]){try{files.push(/^image\//.test(f.type)||/\.(jpe?g|png|webp|heic|heif)$/i.test(f.name)?await dRevImg(f):await fileToAttach(f));fl.textContent="✓ "+files.map(x=>x.name).join(", ")}catch(e){fl.textContent="✗ "+e.message}}fin.value=""};
   const st=el("div",{class:"small"});
   box.append(el("div",{class:"mini"},el("b",{text:pre.id?"📤 Send the revised version to AAT":"📤 Send work to AAT for review"})),el("div",{class:"small",text:"Renders, perspectives, floor plans and drawings go here – not on Viber. It stays on AAT's list until she approves it or sends it back with comments."}),
     el("div",{class:"form"},L("Project",ps),L("What is it",kd),L("Area / wall (optional)",ar)),nt,el("div",{class:"opts"},el("label",{class:"btn phbtn"},"📎 Add images / PDF",fin)),fl,
@@ -4290,14 +4294,16 @@ function dRevCard(r,onDone){const s=DRV_ST[r.status]||["",""];const c=el("div",{
   c.append(el("div",{},el("b",{text:dRevTitle(r)}),el("span",{class:"tag "+s[1],style:"margin-left:6px",text:s[0]})),
     el("div",{class:"small",text:`${r.byName||""} · sent ${new Date(r.at).toLocaleString("en-GB",{day:"numeric",month:"short",hour:"numeric",minute:"2-digit"})}${r.status==="pending"?" · waiting "+Math.max(0,Math.floor((Date.now()-r.at)/36e5))+" h":""}`}),
     r.note?el("div",{class:"mini",style:"white-space:pre-wrap",text:r.note}):"",attachButtons(r.files||[]),
-    r.comment||r.decAt?el("div",{class:"mini",style:"white-space:pre-wrap;margin-top:4px;border-left:3px solid #D19B00;padding-left:8px"},el("b",{text:`AAT${r.decAt?" ("+new Date(r.decAt).toLocaleString("en-GB",{day:"numeric",month:"short"})+")":""}: `}),r.comment||(r.status==="ok"?"Approved.":"")):"",
+    r.comment||r.decAt?el("div",{class:"mini",style:"white-space:pre-wrap;margin-top:4px;border-left:3px solid #D19B00;padding-left:8px"},el("b",{text:`AAT${r.decAt?" ("+new Date(r.decAt).toLocaleString("en-GB",{day:"numeric",month:"short"})+")":""}: `}),r.comment||(r.status==="ok"?"Approved.":""),(r.decFiles||[]).length?el("div",{class:"small",style:"margin-top:4px",text:`📎 AAT's reference images (${r.decFiles.length}):`}):"",attachButtons(r.decFiles||[])):"",
     r.superseded?el("div",{class:"small",text:"↳ A revised version was sent."}):"");
-  if(ROLE==="gm"&&r.status==="pending"){const cm=el("textarea",{placeholder:"Comments for the designer (required for changes)"});const st=el("div",{class:"small"});
+  if(ROLE==="gm"&&r.status==="pending"){const cm=el("textarea",{placeholder:"Comments for the designer (required for changes) – e.g. mirror wall behind the sofa, 400–500 wider than the sofa on each side"});const st=el("div",{class:"small"});
+    const dfiles=[];const dfl=el("div",{class:"small"});const dfin=el("input",{type:"file",multiple:true,accept:"image/*,application/pdf",class:"phinput","aria-label":"Reference images"});
+    dfin.onchange=async()=>{for(const f of [...dfin.files]){try{dfiles.push(/^image\//.test(f.type)||/\.(jpe?g|png|webp|heic|heif)$/i.test(f.name)?await dRevImg(f):await fileToAttach(f));dfl.textContent="✓ "+dfiles.map(x=>x.name).join(", ")}catch(e){dfl.textContent="✗ "+e.message}}dfin.value=""};
     const decide=async(status,e)=>{const t=cm.value.trim();if(status==="changes"&&!t){cm.focus();st.textContent="Write what needs to change.";return}e.target.disabled=true;
-      try{await db.collection("dreview").doc(r.id).update({status,comment:t,decAt:Date.now(),decBy:ME});
-        await poMsg(r.role||"arch",`${status==="ok"?"✓ Approved":"✏️ Changes needed"}: ${dRevTitle(r)} (for ${r.byName})`,`${t||"Approved – go ahead with the next step."}${status==="changes"?"\n\nOpen Silong Hub → Design → your submission → Send the revised version.":""}`,r.pid);
+      try{const dids=[];for(const f of dfiles)dids.push(await saveAttachment(f));await db.collection("dreview").doc(r.id).update({status,comment:t,decAt:Date.now(),decBy:ME,decFiles:dids});
+        await poMsg(r.role||"arch",`${status==="ok"?"✓ Approved":"✏️ Changes needed"}: ${dRevTitle(r)} (for ${r.byName})`,`${t||"Approved – go ahead with the next step."}${dfiles.length?`\n\nAAT attached ${dfiles.length} reference image${dfiles.length>1?"s":""} – see them in the Hub.`:""}${status==="changes"?"\n\nOpen Silong Hub → Design → your submission → Send the revised version.":""}`,r.pid);
         DRV.at=0;toast(status==="ok"?"Approved – the designer is told.":"Sent back with your comments.");onDone&&onDone()}catch(er){st.textContent="Not saved.";e.target.disabled=false}};
-    c.append(cm,el("div",{class:"opts"},el("button",{class:"btn main",text:"✓ Approve",onclick:e=>decide("ok",e)}),el("button",{class:"btn",text:"✏️ Changes needed",onclick:e=>decide("changes",e)})),st)}
+    c.append(cm,el("div",{class:"opts"},el("label",{class:"btn phbtn"},"📎 Add reference images / sketches",dfin)),dfl,el("div",{class:"opts"},el("button",{class:"btn main",text:"✓ Approve",onclick:e=>decide("ok",e)}),el("button",{class:"btn",text:"✏️ Changes needed",onclick:e=>decide("changes",e)})),st)}
   if(r.by===ME&&r.status==="changes"&&!r.superseded)c.append(el("div",{class:"opts"},el("button",{class:"btn main",text:"📤 Send the revised version",onclick:ev=>{const h=ev.target.parentNode;if(h.querySelector(".askbox"))return;h.append(dRevForm(r,onDone))}})));
   return c}
 async function dReviewMenu(w,my){let L=[];try{L=await dRevLoad()}catch(e){return}if(my!==RSEQ)return;const re=()=>renderDesignStudio();
