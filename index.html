@@ -4322,7 +4322,11 @@ async function dMenuRender(v,my){
   await dReviewMenu(w,my);if(my!==RSEQ)return;
   // your work
   const mine=R.filter(r=>r.who===ME).sort((a,b)=>(a.due||"9999").localeCompare(b.due||"9999"));
-  if(mine.length||DESIGN_ROLES.includes(ROLE)){const b=el("div",{class:"dcat yours"},el("div",{class:"dcath",text:"👤 YOUR WORK"}),el("div",{class:"dcatd",text:mine.length?"Late ones first. Tap one to open the wall.":"Nothing is assigned to you yet – ask Joma or AAT."}));
+  // Dec 2026: steps assigned in the Design path (floor plan, 3D massing, perspectives…) show here too, for every project
+  let PT=[];try{await dfLoad();if(my!==RSEQ)return;PT=dfTasks().filter(t=>t.who===ME)}catch(e){}
+  if(mine.length||PT.length||DESIGN_ROLES.includes(ROLE)){const b=el("div",{class:"dcat yours"},el("div",{class:"dcath",text:"👤 YOUR WORK"}),el("div",{class:"dcatd",text:mine.length||PT.length?"Late ones first. Tap one to open it.":"Nothing is assigned to you yet – ask Joma or AAT."}));
+    PT.forEach(t=>{const lt=t.due&&t.due<td;b.append(el("button",{class:"dwork"+(lt?" late":""),onclick:()=>{DFP=t.pid;try{localStorage.setItem("silong-dflow",DFP)}catch(e){}dSub="path";renderDesignStudio()}},
+      el("span",{class:"wcode",text:"▶"}),el("span",{style:"flex:1",text:`${t.pname} – ${t.what}${t.now?" (now)":""}`}),el("span",{class:"tag"+(lt?" due":""),text:t.due?(lt?"LATE – was due "+fd(t.due):"due "+fd(t.due)):"no date"})))});
     mine.slice(0,10).forEach(r=>{const lt=r.due&&r.due<td;b.append(el("button",{class:"dwork"+(lt?" late":""),onclick:()=>{WP=r.w.pid;WPLAN=null;WOPEN=r.w.id;try{localStorage.setItem("silong-wproj",WP)}catch(e){}dSub="walls";renderDesignStudio()}},
       el("span",{class:"wcode",text:r.w.code||"?"}),el("span",{style:"flex:1",text:`${r.w.pname} – ${r.lab}`}),el("span",{class:"tag"+(lt?" due":""),text:r.due?(lt?"LATE – was due "+fd(r.due):"due "+fd(r.due)):"no date"})))});
     if(mine.length>10)b.append(el("div",{class:"small",text:`+ ${mine.length-10} more – see By person.`}));w.append(b)}
