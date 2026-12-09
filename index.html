@@ -6659,10 +6659,10 @@ async function exportCR(kind){
 let NOTICES={};
 const NLVL={urgent:"🔴 Urgent",important:"📢 Important",fyi:"ℹ️ FYI"};
 const isAttNotice=n=>!!n&&(n.kind==="attendance"||JSON.stringify(n.to||[])==='["head","acct","hr"]');
-const forMe=n=>!n.closed&&!(isAttNotice(n)&&ROLE!=="hr")&&(ROLE==="gm"||(n.to||[]).includes("all")||(n.to||[]).includes(ROLE)||n.by===ME);
+const forMe=n=>!n.closed&&!(isAttNotice(n)&&ROLE!=="hr")&&(n.toIds?(ROLE==="gm"||ROLE==="hr"||n.toIds.includes(ME)||n.by===ME):(ROLE==="gm"||(n.to||[]).includes("all")||(n.to||[]).includes(ROLE)||n.by===ME));
 const unseen=n=>forMe(n)&&n.by!==ME&&!((n.acks||{})[ME]);
 function noticeBoardPanel(){const cut=Date.now()-30*86400e3;
-  const mineAny=n=>!(isAttNotice(n)&&ROLE!=="hr"&&n.by!==ME)&&(ROLE==="gm"||(n.to||[]).includes("all")||(n.to||[]).includes(ROLE)||n.by===ME);
+  const mineAny=n=>!(isAttNotice(n)&&ROLE!=="hr"&&n.by!==ME)&&(n.toIds?(ROLE==="gm"||ROLE==="hr"||n.toIds.includes(ME)||n.by===ME):(ROLE==="gm"||(n.to||[]).includes("all")||(n.to||[]).includes(ROLE)||n.by===ME));
   const ALL=Object.entries(NOTICES).filter(([,n])=>n&&mineAny(n)&&!unseen(n)).sort((a,b)=>(b[1].at||0)-(a[1].at||0));
   const REC=ALL.filter(([,n])=>(n.at||0)>=cut),OLD=ALL.filter(([,n])=>(n.at||0)<cut);
   const d=el("details",{class:"panel gmcat",style:"margin-top:12px"},el("summary",{},el("span",{style:"font-weight:700;font-size:17px",text:"📌 Notice board"}),el("span",{class:"small",style:"margin-left:auto",text:ALL.length?`${ALL.length} notice${ALL.length>1?"s":""} · tap to view`:"no notices yet"})));
@@ -6673,7 +6673,7 @@ function noticeBoardPanel(){const cut=Date.now()-30*86400e3;
     if(OLD.length){const b=el("button",{class:"btn",style:"width:100%;margin-top:8px",text:`Show ${OLD.length} older notice${OLD.length>1?"s":""}`});b.onclick=()=>{b.replaceWith(...OLD.map(card))};box.append(b)}});
   return d}
 function myUnseen(){return Object.entries(NOTICES).filter(([,n])=>unseen(n)).sort((a,b)=>(b[1].at||0)-(a[1].at||0))}
-function whoFor(n){const roles=(n.to||[]).includes("all")?Object.keys(ROLES).filter(r=>r!=="gm"):(n.to||[]);
+function whoFor(n){if(n.toIds){const ppl=n.toIds.filter(id=>id!==n.by).map(id=>({id,name:(ACCESS[id]||{}).name||"Employee",role:(ACCESS[id]||{}).role||""}));if(n.byRole!=="hr")Object.entries(ACCESS).filter(([id,a])=>a.role==="hr"&&id!==n.by).forEach(([id,a])=>ppl.push({id,name:a.name||"HR",role:"hr"}));if(n.byRole!=="gm")ppl.push({id:"__gm",name:"AAT-Gen Manager",role:"gm"});return ppl}const roles=(n.to||[]).includes("all")?Object.keys(ROLES).filter(r=>r!=="gm"):(n.to||[]);
   const ppl=Object.entries(ACCESS).filter(([id,a])=>roles.includes(a.role)&&id!==n.by).map(([id,a])=>({id,name:a.name||ROLES[a.role],role:a.role}));
   if(n.byRole!=="gm"&&!ppl.some(x=>x.role==="gm"))ppl.push({id:"__gm",name:"AAT-Gen Manager",role:"gm"});return ppl}
 function noticeCard(id,n,compact){
@@ -6964,7 +6964,7 @@ const EVAL_TPL={
  design:["Design quality","Deliverables on time","Accuracy of drawings","Client communication","Technical knowledge","Handling revisions","Teamwork","Initiative","Software skills","Attitude"]};
 const EVAL_SCALE=["","1 – Poor","2 – Needs improvement","3 – Meets expectations","4 – Very good","5 – Outstanding"];
 const evalRating=p=>p>=90?"Outstanding":p>=80?"Very good":p>=70?"Satisfactory":p>=60?"Needs improvement":"Poor";
-const DISCT=["Verbal warning","Written warning","Final warning","Suspension","Incident report","Termination","Commendation (positive)"];
+const DISCT=["Notice to explain (NTE)","Verbal warning","Written warning","Final warning","Suspension","Incident report","Termination","Commendation (positive)"];
 const canPay=()=>["gm","acct","hr"].includes(ROLE);
 const addMonths=(d,n)=>{const x=pd(d);x.setMonth(x.getMonth()+n);return iso(x)};
 function staffEvals(sid){return Object.entries(EVALS).filter(([,e])=>e.staff===sid).sort((a,b)=>b[1].date.localeCompare(a[1].date))}
@@ -7115,6 +7115,22 @@ function compForm(sid,onDone){const box=el("div",{class:"askbox"});const L=(t,x)
       const entry={date:dt.value,type:ty.value,rate:rt.value,basic:+bs.value,allow:[...AL.children].map(r=>r._get&&r._get()).filter(Boolean),position:ps.value.trim(),note:nt.value.trim(),by:ME,at:Date.now()};
       try{await db.collection("comp").doc(sid).set({history:[...((COMP[sid]||{}).history||[]),entry]});if(entry.position){const s=STAFF[sid];await db.collection("staff").doc(sid).update({position:entry.position,moves:[...(s.moves||[]),{date:entry.date,from:s.position||"",to:entry.position,note:entry.note}]})}toast("Saved.");onDone&&onDone()}catch(er){toast("Not saved.");e.target.disabled=false}}}),el("button",{class:"btn",text:"Cancel",onclick:()=>box.remove()})));
   return box}
+function staffUid(sid){const s=STAFF[sid]||{};if(s.uid&&ACCESS[s.uid])return s.uid;const w=String(s.name||"").toLowerCase().replace(/[^a-z ]/g," ").split(/\s+/).filter(Boolean);if(w.length<2)return s.uid||"";
+  const hit=Object.entries(ACCESS).find(([,a])=>{const v=String(a.name||"").toLowerCase().replace(/[^a-z ]/g," ").split(/\s+/).filter(Boolean);return v.length>1&&v[0]===w[0]&&v[v.length-1]===w[w.length-1]});return hit?hit[0]:(s.uid||"")}
+function discFollowForm(did,d,onDone){const box=el("div",{class:"askbox"});const L=(t,x)=>el("label",{class:"small lbl"},el("span",{text:t}),x);
+  const rd=el("input",{class:"fin",type:"date","aria-label":"Explanation received"});rd.value=d.replyOn||iso(new Date());
+  const rt=el("textarea",{placeholder:"Employee's written explanation (summary or full text)"});rt.value=d.reply||"";
+  const OUT=["Pending – under review","Explanation accepted – no further action","Verbal warning","Written warning","Final warning","Suspension","Termination"];
+  const oc=el("select",{class:"fin","aria-label":"Outcome"},...OUT.map(x=>el("option",{value:x,text:x})));oc.value=d.outcome||OUT[0];
+  const on=el("textarea",{placeholder:"Decision / next step (e.g. written warning issued 15 Dec – MEMO-2026-0xx)"});on.value=d.outcomeNote||"";
+  const files=[];const fl=el("div",{class:"small"});const fin=el("input",{type:"file",multiple:true,accept:"image/*,application/pdf",class:"phinput","aria-label":"Attach"});fin.onchange=async()=>{for(const f of [...fin.files]){try{files.push(await fileToAttach(f));fl.textContent="✓ "+files.map(x=>x.name).join(", ")}catch(e){fl.textContent="✗ "+e.message}}fin.value=""};
+  const ak=el("input",{type:"checkbox"});ak.checked=!!d.ack;
+  box.append(el("div",{class:"mini"},el("b",{text:"Explanation & outcome"})),el("div",{class:"form"},L("Explanation received on",rd),L("Outcome",oc)),rt,on,el("label",{class:"chk"},ak,el("span",{text:"Employee signed / acknowledged"})),el("div",{class:"opts"},el("label",{class:"btn phbtn"},"📎 Signed explanation / photo",fin)),fl,
+    el("div",{class:"opts"},el("button",{class:"btn main",text:"Save",onclick:async e=>{e.target.disabled=true;try{const ids=[];for(const f of files)ids.push(await saveAttachment(f));
+      await db.collection("disc").doc(did).update({reply:rt.value.trim(),replyOn:rt.value.trim()?rd.value:"",outcome:oc.value,outcomeNote:on.value.trim(),ack:ak.checked,attach:[...(d.attach||[]),...ids],updatedAt:Date.now(),updatedBy:ME});toast("Saved to the 201 file.");onDone&&onDone()}catch(er){toast("Not saved.");e.target.disabled=false}}}),el("button",{class:"btn",text:"Cancel",onclick:()=>box.remove()})));
+  return box}
+function discSeenLine(d){try{if(!d.memo)return "";const m=(typeof MEMOS!=="undefined"&&MEMOS[d.memo])||{};const n=m.notice&&NOTICES[m.notice];if(!n)return "";const u=staffUid(d.staff);const a=u&&(n.acks||{})[u];const r=(n.replies||[]).filter(x=>x.by===u);
+  return el("div",{class:"small",style:"margin-top:2px"},a?`✓ Seen in the Hub ${new Date(a.at).toLocaleString("en-GB",{day:"numeric",month:"short",hour:"numeric",minute:"2-digit"})}`:u?"Not yet seen in the Hub":"No Hub login – give a printed copy",...r.map(x=>el("div",{class:"mini",style:"white-space:pre-wrap;margin-top:4px"},el("b",{text:"💬 Reply in the Hub: "}),x.text)))}catch(e){return ""}}
 function discForm(sid,onDone){const box=el("div",{class:"askbox"});const L=(t,x)=>el("label",{class:"small lbl"},el("span",{text:t}),x);
   const dt=el("input",{class:"fin",type:"date","aria-label":"Date"});dt.value=iso(new Date());const ty=el("select",{class:"fin","aria-label":"Action"},...DISCT.map(x=>el("option",{value:x,text:x})));
   const of=el("input",{class:"fin",placeholder:"Offence / reason (e.g. no-call absence 6 Oct)","aria-label":"Offence"});const dd=el("textarea",{placeholder:"Details, what was agreed, next step if repeated"});const ak=el("input",{type:"checkbox"});
@@ -7196,7 +7212,12 @@ function staffProfile(sid){const s=STAFF[sid];const out=[];if(!s)return out;cons
     out.push(sec("Salary & allowances",null,"Only you and Accounts see this section.",box))}
   const mv=s.moves||[];out.push(sec("Positions & promotions",`${mv.length}`,null,el("div",{class:"panel"},...(mv.length?mv.map(m=>el("div",{class:"mini",text:`${fd(m.date)} · ${m.from||"–"} → ${m.to}${m.note?" · "+m.note:""}`})):[el("div",{class:"mini empty",text:"No promotions recorded. Record one with 'Promotion' and a new position in the salary section."})]))));
   const D=Object.entries(DISC).filter(([,d])=>d.staff===sid).sort((a,b)=>b[1].date.localeCompare(a[1].date));const db_=el("div",{class:"panel"});
-  D.forEach(([,d])=>db_.append(el("div",{class:"cmt"+(d.type.startsWith("Commend")?"":" ins")},el("div",{class:"small"},el("b",{text:`${fd(d.date)} · ${d.type}`}),d.ack?" · ✓ acknowledged":" · not acknowledged"),el("div",{class:"mini",text:d.offence}),d.details?el("div",{class:"small",text:d.details}):"",attachButtons(d.attach))));
+  D.forEach(([did,d])=>{const c=el("div",{class:"cmt"+(d.type.startsWith("Commend")?"":" ins")},el("div",{class:"small"},el("b",{text:`${fd(d.date)} · ${d.type}`}),d.memoNo?` · ${d.memoNo}`:"",d.ack?" · ✓ acknowledged":" · not acknowledged"),el("div",{class:"mini",text:d.offence}),d.details?el("div",{class:"small",text:d.details}):"",
+      d.due&&!d.reply&&d.type.startsWith("Notice to explain")?el("div",{class:"small",style:`font-weight:600;color:${d.due<iso(new Date())?"var(--late)":"#8A6100"}`,text:`Written explanation due ${fd(d.due)}${d.due<iso(new Date())?" – OVERDUE":""}`}):"",discSeenLine(d),
+      d.reply?el("div",{class:"mini",style:"white-space:pre-wrap;margin-top:4px"},el("b",{text:`Explanation${d.replyOn?" ("+fd(d.replyOn)+")":""}: `}),d.reply):"",
+      d.outcome?el("div",{class:"small",style:"font-weight:600;margin-top:4px",text:"Outcome: "+d.outcome+(d.outcomeNote?" – "+d.outcomeNote:"")}):"",attachButtons(d.attach));
+    if(["gm","hr"].includes(ROLE)&&!d.type.startsWith("Commend"))c.append(el("div",{class:"opts"},el("button",{class:"btn",text:d.reply||d.outcome?"✏️ Update explanation / outcome":"✍️ Add explanation / outcome",onclick:ev=>{const h=ev.target.parentNode;if(h.querySelector(".askbox")){h.querySelector(".askbox").remove();return}h.append(discFollowForm(did,d,()=>renderHR()))}})));
+    db_.append(c)});
   if(!D.length)db_.append(el("div",{class:"mini empty",text:"No records."}));const fd_=el("div",{class:"opts"},el("button",{class:"btn",text:"+ Record disciplinary action / incident",onclick:()=>fd_.append(discForm(sid,()=>renderHR()))}));db_.append(fd_);
   out.push(sec("Disciplinary & incidents",`${D.filter(([,d])=>!d.type.startsWith("Commend")).length}`,null,db_));
   const eb=el("div",{});E.forEach(([eid,e])=>eb.append(el("details",{class:"panel grp"},el("summary",{},el("b",{text:`${fd(e.date)} · ${e.rating} · ${e.pct}%`}),el("span",{class:"small",text:` · ${e.total}/${e.max} · ${e.rec} · ${e.sigEmp||e.paperSigned?"✓ signed":"🖨 print & sign"}`})),
@@ -9201,21 +9222,31 @@ function memoEditor(){const box=el("div",{class:"panel"});const L=(t,x)=>el("lab
   const roles=Object.keys(ROLES).filter(r=>!["gm","kiosk"].includes(r));const all=el("input",{type:"checkbox",checked:true});const RC={};
   const rbox=el("div",{class:"chips",style:"display:none"},...roles.map(r=>{const c=el("input",{type:"checkbox"});RC[r]=c;return el("label",{class:"chk",style:"margin-right:8px"},c,el("span",{text:ROLES[r]}))}));all.onchange=()=>{rbox.style.display=all.checked?"none":""};
   const extra=el("input",{class:"fin",placeholder:"Also for staff without the app (e.g. all site workers) – optional"});
+  // Dec 2026: disciplinary memos go straight into the employee's 201 file, and only that employee (plus HR and AAT) sees it
+  const dchk=el("input",{type:"checkbox"});const dty=el("select",{class:"fin","aria-label":"Disciplinary action"},...DISCT.filter(t=>!t.startsWith("Commend")).map(t=>el("option",{value:t,text:t})));
+  const dst=el("select",{class:"fin",multiple:true,size:6,"aria-label":"Employee(s)"},...Object.entries(STAFF).filter(([,x])=>x&&x.name&&!x.left&&x.active!==false&&x.status!=="Resigned"&&x.status!=="Terminated").sort((a,b)=>a[1].name.localeCompare(b[1].name)).map(([k,x])=>el("option",{value:k,text:x.name})));
+  const ddue=el("input",{class:"fin",type:"date","aria-label":"Written explanation due"});ddue.value=addD(iso(new Date()),5);
+  const dbox=el("div",{class:"askbox",style:"display:none"},el("div",{class:"small",text:"Recorded in each employee's 201 file (HR → Staff → Disciplinary). Only the employee(s) chosen, HR and AAT see this memo in the Hub. If someone has no Hub login, print it and have them sign."}),
+    el("div",{class:"form"},L("Action",dty),L("Written explanation due (for a notice to explain)",ddue)),L("Employee(s) – tap to choose; hold Ctrl / ⌘ for more than one",dst));
+  dchk.onchange=()=>{dbox.style.display=dchk.checked?"":"none";if(dchk.checked){all.checked=false;rbox.style.display="none"}else{rbox.style.display=all.checked?"none":""}};
   const files=[];const fl=el("div",{class:"small"});const fin=el("input",{type:"file",multiple:true,class:"phinput",accept:"image/*,application/pdf"});fin.onchange=async()=>{for(const f of [...fin.files]){try{files.push(await fileToAttach(f));fl.textContent="✓ "+files.map(x=>x.name).join(", ")}catch(e){fl.textContent="✗ "+e.message}}fin.value=""};
   const out=el("div",{class:"small"});
   const DR=window.MEMODRAFT=window.MEMODRAFT||{};[["subj",subj],["body",body],["eff",eff],["extra",extra],["sign",sign]].forEach(([k,x])=>{if(DR[k]!==undefined)x.value=DR[k];x.addEventListener("input",()=>{DR[k]=x.value});x.addEventListener("change",()=>{DR[k]=x.value})});
   box.append(el("b",{text:"New memo"}),el("div",{class:"small",text:`It will be numbered ${nextMemoNo()}. Everyone it's for must tap Seen ✓ or Reply – you can see who has.`}),
     el("div",{class:"form"},L("Subject",subj),L("From",from),L("Signed by",sign),L("Effective date (optional)",eff)),L("Message",body),
-    el("label",{class:"chk",style:"margin:6px 0;display:block"},all,el("span",{text:" To all staff"})),rbox,L("Others (printed or Viber copy)",extra),
+    el("label",{class:"chk",style:"margin:6px 0;display:block"},dchk,el("span",{text:" ⚠️ Disciplinary memo (notice to explain, warning, suspension, termination) – record it in the 201 file"})),dbox,el("label",{class:"chk",style:"margin:6px 0;display:block"},all,el("span",{text:" To all staff"})),rbox,L("Others (printed or Viber copy)",extra),
     el("div",{class:"opts"},el("label",{class:"btn phbtn"},"📎 Attach file (optional)",fin),fl),
     el("div",{class:"opts"},el("button",{class:"btn main",text:"Send memo",onclick:async e=>{
       if(!subj.value.trim()){subj.focus();out.textContent="Add a subject.";return}if(!body.value.trim()){body.focus();out.textContent="Write the message.";return}
-      const to=all.checked?["all"]:roles.filter(r=>RC[r].checked);if(!to.length){out.textContent="Choose who it's for.";return}
+      const dsel=dchk.checked?[...dst.selectedOptions].map(o=>o.value):[];if(dchk.checked&&!dsel.length){dst.focus();out.textContent="Choose the employee(s) this disciplinary memo is for.";return}
+      const to=dchk.checked?["hr"]:all.checked?["all"]:roles.filter(r=>RC[r].checked);if(!to.length){out.textContent="Choose who it's for.";return}
+      const toIds=dchk.checked?dsel.map(staffUid).filter(Boolean):null;
       e.target.disabled=true;out.textContent="Sending…";
       try{const att=[];for(const f of files)att.push(await saveAttachment(f));const no=nextMemoNo();const id="memo"+Date.now();const nid="n"+Date.now();
-        const m={no,date:iso(new Date()),subject:subj.value.trim(),body:body.value.trim(),effective:eff.value||"",to,toExtra:extra.value.trim(),from:from.value,fromLab:MEMO_FROM[from.value],signName:sign.value.trim(),attach:att,by:ME,byRole:ROLE,at:Date.now(),notice:nid};
+        const m={no,date:iso(new Date()),subject:subj.value.trim(),body:body.value.trim(),effective:eff.value||"",to,...(dchk.checked?{disc:{type:dty.value,staff:dsel,due:ddue.value||""},toExtra:[extra.value.trim(),...dsel.map(k=>(STAFF[k]||{}).name)].filter(Boolean).join(", ")}:{toExtra:extra.value.trim()}),from:from.value,fromLab:MEMO_FROM[from.value],signName:sign.value.trim(),attach:att,by:ME,byRole:ROLE,at:Date.now(),notice:nid};
         await db.collection("memos").doc(id).set(m);
-        await db.collection("notices").doc(nid).set({title:`📄 ${no}: ${m.subject}`,body:`${m.effective?"Effective "+fmt(m.effective,{day:"numeric",month:"long"})+"\n\n":""}${m.body}\n\n– ${m.signName||m.fromLab}`,level:"important",project:"company",to:(ROLE==="hr"||to.includes("all")||to.includes("hr"))?to:[...to,"hr"],by:ME,byRole:ROLE,fromName:m.signName||m.fromLab,at:Date.now(),acks:{},replies:[],attach:att,memo:id});
+        await db.collection("notices").doc(nid).set({title:`📄 ${no}: ${m.subject}`,body:`${m.effective?"Effective "+fmt(m.effective,{day:"numeric",month:"long"})+"\n\n":""}${m.body}\n\n– ${m.signName||m.fromLab}`,level:"important",project:"company",to:(ROLE==="hr"||to.includes("all")||to.includes("hr"))?to:[...to,"hr"],by:ME,byRole:ROLE,fromName:m.signName||m.fromLab,at:Date.now(),acks:{},replies:[],attach:att,memo:id,...(toIds?{toIds}:{})});
+        if(dchk.checked)for(const k of dsel){try{await db.collection("disc").doc("d"+Date.now()+"_"+k.slice(0,20)).set({staff:k,date:m.date,type:dty.value,offence:`${m.subject} – ${no}`,details:dty.value.startsWith("Notice to explain")&&ddue.value?`Written explanation due ${fmt(ddue.value,{day:"numeric",month:"long",year:"numeric"})}.`:"",due:ddue.value||"",ack:false,attach:att,memo:id,memoNo:no,by:ME,byRole:ROLE,at:Date.now()})}catch(er){}}
         if(ROLE!=="hr"&&!to.includes("hr"))try{await db.collection("messages").doc("m"+Date.now()+"h").set({project:"company",projName:"Company",type:"update",to:"hr",from:ROLE,fromId:await myId(),subject:`Copy for HR: ${no} – ${m.subject}`,body:`A memo was sent to staff. HR has a copy to file it and follow up.\n\nPlease check who has not tapped Seen yet (HR → Memos, or your Home screen) and remind them.\n\n${memoText(m)}`,status:"open",replies:[],createdAt:Date.now(),updatedAt:Date.now()})}catch(er){}
         if(ROLE!=="gm")try{await db.collection("messages").doc("m"+Date.now()+"g").set({project:"company",projName:"Company",type:"update",to:"gm",from:ROLE,fromId:await myId(),subject:`Memo sent: ${no} – ${m.subject}`,body:memoText(m),status:"open",replies:[],createdAt:Date.now(),updatedAt:Date.now()})}catch(er){}
         toast(`${no} sent.`);window.MEMODRAFT={};memoOpen=id;renderHR()}catch(er){out.textContent="Not sent – try again.";e.target.disabled=false}}}),el("button",{class:"btn",text:"Cancel",onclick:()=>{memoOpen=null;window.MEMODRAFT={};renderHR()}})),out);
