@@ -3689,7 +3689,8 @@ function accessSetup(){
   Object.entries(groups).forEach(([k,L])=>{team.append(el("div",{class:"mini",style:"margin-top:8px"},el("b",{text:ROLES[k]}),L.length?"":el("span",{class:"small",text:" – nobody yet"})));
     L.forEach(x=>{const r=el("div",{class:"lrow"},el("span",{},x.name||"Unnamed",el("span",{class:"tag",style:"margin-left:6px",text:x.signed?"Has access":"Not signed up yet"}),x.contact?el("div",{class:"small",text:x.contact}):""));
       if(x.signed){const sel=el("select",{class:"fin","aria-label":"Change role"},el("option",{value:"",text:"Remove access"}),...Object.entries(ROLES).filter(([k2])=>k2!=="gm").map(([k2,l])=>el("option",{value:k2,text:l})));sel.value=k;
-        r.append(el("span",{class:"form",style:"padding:0"},sel,el("button",{class:"btn",text:"Save",onclick:async()=>{try{if(sel.value)await db.collection("access").doc(x.id).set({...ACCESS[x.id],role:sel.value});else await db.collection("access").doc(x.id).delete();toast("Saved.")}catch(e){toast("Not saved.")}}})))}
+        const fu=el("input",{type:"checkbox"});fu.checked=!!(ACCESS[x.id]&&ACCESS[x.id].full);
+        r.append(el("span",{class:"form",style:"padding:0"},sel,OWNER?el("label",{class:"chk",title:"Sees and does everything AAT sees in the Hub"},fu,el("span",{text:" Full access – same Hub as AAT"})):"",el("button",{class:"btn",text:"Save",onclick:async()=>{try{if(sel.value)await db.collection("access").doc(x.id).set({...ACCESS[x.id],role:sel.value,...(OWNER?{full:fu.checked}:{})});else await db.collection("access").doc(x.id).delete();toast("Saved.")}catch(e){toast("Not saved.")}}})))}
       else r.append(el("button",{class:"x","aria-label":"Remove from list",text:"✕",onclick:async()=>{try{const L2=[...R_];L2.splice(x.roster,1);await db.doc("settings/main").set({...SETTINGS,roster:L2})}catch(e){toast("Not saved.")}}}));
       team.append(r)})});
   const redo=()=>{setTimeout(()=>{try{const nb=accessSetup();box.replaceWith(nb)}catch(e){}},300)};
@@ -10088,11 +10089,12 @@ let UNSUB=[], MSGS={}, NAMES={};
 function fillSelectors(){
   const ps=$("#projSel");ps.replaceChildren(...Object.entries(PROJS).filter(([,c])=>!isDesignProj(c)).sort((a,b)=>a[0]===BARN?-1:b[0]===BARN?1:(a[1].name||"").localeCompare(b[1].name||"")).map(([id,c])=>el("option",{value:id,text:c.name||id})));ps.value=P;
   const rs=$("#roleSel");
-  if(OWNER){rs.style.display="";rs.replaceChildren(...Object.entries(ROLES).map(([k,l])=>el("option",{value:k,text:(k==="gm"?"I am: ":"Preview as: ")+l})));rs.value=ROLE}
+  if(isFull()){rs.style.display="";rs.replaceChildren(...Object.entries(ROLES).map(([k,l])=>el("option",{value:k,text:(k==="gm"?(OWNER?"I am: ":"Full access: "):"Preview as: ")+l})));rs.value=ROLE}
   else{rs.style.display="";rs.replaceChildren(el("option",{value:ROLE,text:ROLE==="none"?"No access yet":"Signed in as: "+ROLES[ROLE]}));rs.disabled=true}
 }
+function isFull(){return OWNER||!!(ACCESS[ME]&&ACCESS[ME].full&&ACCESS[ME].role)}
 function resolveRole(){
-  if(OWNER){if(!ROLES[ROLE]||ROLE==="none")ROLE="gm";return}
+  if(isFull()){if(!ROLES[ROLE]||ROLE==="none")ROLE="gm";return}
   const a=ACCESS[ME];ROLE=a&&ROLES[a.role]&&a.role!=="gm"?a.role:"none";
 }
 const SENS={};
@@ -10177,7 +10179,7 @@ function refresh(what){if(isKiosk())return;acctBadge();buyBadge();headBadge();gm
 }
 function setProject(id){P=id;try{localStorage.setItem("silong-proj",P)}catch(e){}PLAN={};applyProject();subscribe();cur=clamp(iso(new Date()));applyRole();go(cur)}
 $("#projSel").onchange=e=>setProject(e.target.value);
-$("#roleSel").onchange=e=>{if(!OWNER)return;ROLE=e.target.value;tab=(TABS_FOR[ROLE]||[])[0];applyRole();switchTab(tab)};
+$("#roleSel").onchange=e=>{if(!isFull())return;ROLE=e.target.value;tab=(TABS_FOR[ROLE]||[])[0];applyRole();switchTab(tab)};
 fillSelectors();applyRole();if(ROLE!=="none")go(cur);setTimeout(()=>{try{photoCleanup()}catch(e){}},20000);
 (async()=>{
   if(!window.claude||!window.claude.use)return;
