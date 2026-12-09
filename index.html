@@ -1800,6 +1800,7 @@ async function renderAcct(){
   {const aq=acctQueue();if(aq)R("queue","✅","Approved by GM – to pay",QC.n,"",()=>aq)}
   if(money){H("MONEY IN");const RD=acRecvData();R("recv","📥","Receivables",RD.toBill.length+RD.over.length,RD.overAmt>0.5?`${peso(RD.overAmt)} overdue`:`${peso(RD.out)} owed to us`,()=>el("div",{},el("p",{class:"hint",style:"margin:0 0 8px",text:"Money clients owe the company. Choose what to see."}),acRecvView()))}
   H("REPORTS & CLEAN-UP");
+  R("pofind","🔎","Find a PO",0,"PO no., supplier, item",()=>poFindView());
   R("poreport","📄","PO report",0,"per project · PDF",()=>poReportView());
   R("print","🖨","Print summary",0,"official PDF",()=>acPrintCard(pay));
   if(OWNER||["gm","acct"].includes(ROLE))R("fresh","🧹","Start fresh / Archive",0,acFresh()?"archive":"clear old entries",()=>acFreshView());
@@ -5492,6 +5493,26 @@ const PO_SORTS={new:"Newest first",old:"Oldest first",amtd:"Amount – highest f
 function poMatch(x,q){if(!q)return true;q=q.toLowerCase();return [x.no,(x.supplier||{}).name,projName(x.project),x.quoteRef,x.notes,x.status,...(x.items||[]).map(l=>l.desc)].some(v=>String(v||"").toLowerCase().includes(q))}
 function poSortFn(k){return {new:(a,b)=>(b.date||"").localeCompare(a.date||"")||(b.no||"").localeCompare(a.no||""),old:(a,b)=>(a.date||"").localeCompare(b.date||"")||(a.no||"").localeCompare(b.no||""),amtd:(a,b)=>(+b.total||0)-(+a.total||0),amta:(a,b)=>(+a.total||0)-(+b.total||0),
   sup:(a,b)=>String((a.supplier||{}).name||"").localeCompare(String((b.supplier||{}).name||""))||(b.no||"").localeCompare(a.no||""),proj:(a,b)=>String(projName(a.project)||"").localeCompare(String(projName(b.project)||""))||(b.no||"").localeCompare(a.no||"")}[k]||((a,b)=>(b.no||"").localeCompare(a.no||""))}
+// Dec 2026: Accounts can look up any PO itself (Arman used to ask Jay) – read-only view, opens over Accounts
+function poOpen(no){if(canTab("buy")){poView=no;poEdit=null;poGo();return}
+  const ov=el("div",{style:"position:fixed;inset:0;z-index:9999;background:rgba(0,0,0,.65);overflow:auto;padding:12px"});const close=()=>ov.remove();
+  let d;try{d=poDetail(no)}catch(e){d=el("p",{class:"empty",text:"Could not open that PO."})}
+  [...d.querySelectorAll("button")].forEach(b=>{if(/Back to Orders/.test(b.textContent))b.replaceWith(el("button",{class:"btn",style:"margin-top:8px",text:"✕ Close",onclick:close}))});
+  ov.append(el("div",{style:"max-width:680px;margin:0 auto"},el("button",{class:"btn",style:"margin-bottom:8px",text:"✕ Close",onclick:close}),d));
+  ov.addEventListener("click",e=>{if(e.target===ov)close()});document.body.append(ov)}
+let poFQ="";
+function poFindView(){const box=el("div",{});
+  const q=el("input",{class:"fin",type:"search",placeholder:"PO no. (e.g. 0144 or SADCL-0509), supplier, item, project…","aria-label":"Find a PO",style:"flex:1;min-width:200px"});q.value=poFQ;
+  const so=el("select",{class:"fin","aria-label":"Sort"},...Object.entries(PO_SORTS).map(([k,t])=>el("option",{value:k,text:t})));so.value="new";
+  const host=el("div",{});
+  const draw=()=>{poFQ=q.value.trim();host.replaceChildren();
+    if(!poFQ){host.append(el("p",{class:"hint",style:"margin:6px 0",text:"Type a PO number, supplier or item. Tap a PO to see its items, amounts, payment terms and what is paid."}));return}
+    const S=Object.values(POS).filter(x=>poMatch(x,poFQ)).sort(poSortFn(so.value));
+    host.append(el("div",{class:"small",style:"margin:4px 0",text:S.length?`${S.length} found · total ${peso(S.reduce((t,x)=>t+(["void","declined"].includes(x.status)?0:(+x.total||0)),0))}`:"No PO matches that search."}));
+    S.slice(0,200).forEach(x=>{const st=PO_ST[x.status]||["",""];host.append(el("button",{class:"item",style:"display:block;width:100%;text-align:left;cursor:pointer",onclick:()=>poOpen(x.no)},
+      el("div",{},el("b",{text:x.no}),el("span",{class:"tag "+st[1],style:"margin-left:8px",text:st[0]})),el("div",{class:"small",text:`${(x.supplier||{}).name||""} – ${peso(x.total)} · ${projName(x.project)} · ${fd(x.date)}${x.pay?" · "+x.pay:""}`})))})};
+  q.addEventListener("input",draw);so.onchange=draw;
+  box.append(el("div",{class:"opts",style:"margin:6px 0"},q,so),host);draw();return box}
 function poList(){const box=el("div",{});
   const L=Object.values(POS).sort((a,b)=>(b.no||"").localeCompare(a.no||""));
   const F={open:["Open",x=>["forgm","approved"].includes(x.status)],sent:["Sent",x=>x.status==="sent"],all:["All",()=>true],void:["Void / not approved",x=>["void","declined"].includes(x.status)]};
@@ -5566,7 +5587,7 @@ function poReportView(){poWatch();const box=el("div",{});
     D.P.forEach(p=>{const d=el("details",{class:"panel",open:D.P.length<=3},el("summary",{},el("b",{style:"font-size:16px",text:p.name}),el("span",{class:"small",style:"margin-left:auto",text:`${p.R.length} PO${p.R.length>1?"s":""} · ${peso(p.tot)}`})));
       d.append(el("div",{class:"small",style:"margin:4px 0 6px;font-weight:600",text:`Total ${peso(p.tot)} · paid ${peso(p.paid)} · not paid ${peso(p.unpaid)}${p.wait?" · waiting for approval "+peso(p.wait):""}`}));
       const t=el("table",{style:"width:100%;border-collapse:collapse;font-size:13px"},el("tr",{},...["PO","Supplier","Ordered","Amount","Paid","Delivered"].map(h=>el("th",{style:"text-align:left;padding:4px;border-bottom:2px solid var(--line);white-space:nowrap",text:h}))),
-        ...p.R.map(({x,i})=>el("tr",{style:"border-bottom:1px solid var(--line);cursor:pointer",onclick:()=>{poView=x.no;poEdit=null;poGo()}},
+        ...p.R.map(({x,i})=>el("tr",{style:"border-bottom:1px solid var(--line);cursor:pointer",onclick:()=>poOpen(x.no)},
           el("td",{style:"padding:4px;white-space:nowrap"},el("b",{text:x.no.replace(/^PO-\d{4}-/,"")})),el("td",{style:"padding:4px",text:(x.supplier||{}).name||""}),
           el("td",{style:"padding:4px;white-space:nowrap",text:x.status==="forgm"?"⏳ waiting":fd(i.ordered||x.date)}),el("td",{style:"padding:4px;text-align:right;white-space:nowrap",text:peso(x.total)}),
           el("td",{style:"padding:4px;white-space:nowrap;"+(i.paid?"color:var(--done)":""),text:i.paid?(i.paid==="paid"?"✓":"✓ "+fd(i.paid)):i.dep?"50% ✓"+(i.dep==="paid"?"":" "+fd(i.dep)):"–"}),
