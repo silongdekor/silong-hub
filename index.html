@@ -3255,7 +3255,7 @@ function thread(id,m){
   const d=el("details",{class:"panel grp"+(forMe?" newmsg":""),open:forMe},el("summary",{},el("span",{},el("b",{text:m.subject}),el("div",{class:"small",text:`${MTYPES[m.type]||""} · ${who(m.from,m.fromId)} → ${(m.toAll||[m.to]).map(r=>r==="gm"?"AAT-Gen Manager":ROLES[r]).join(", ")} · ${m.projName||""} · ${new Date(m.createdAt).toLocaleString("en-GB",{day:"numeric",month:"short",hour:"numeric",minute:"2-digit"})}`})),el("span",{class:"tag"+(m.status==="open"?" due":""),text:MST[m.status]||m.status})));
   if(m.type==="quote")d.append(el("div",{class:"mini"},el("b",{text:"Quote for: "}),`${m.item||"?"} – ${m.qty||"?"}${m.need?" · needed by "+fd(m.need):""}`));
   if((m.toAll||[]).length>1)d.append(el("div",{class:"small attn2",text:"Attention to: "+m.toAll.map(r=>r==="gm"?"AAT-Gen Manager":(ROLES[r]||r).replace(/ \(.*\)/,"")).join(", ")}));
-  if(m.body)d.append(el("div",{class:"mini",text:m.body}));
+  if(m.body)d.append(el("div",{class:"mini",style:"white-space:pre-wrap",text:m.body}));
   if(m.editedAt)d.append(el("div",{class:"small",style:"font-style:italic",text:`(edited ${new Date(m.editedAt).toLocaleString("en-GB",{day:"numeric",month:"short",hour:"numeric",minute:"2-digit"})})`}));
   const mine=m.fromId===ME;
   if(mine||ROLE==="gm"){const tools=el("div",{class:"opts msgtools"});
@@ -4826,6 +4826,7 @@ function wallList(planId){
       d.append(el("div",{class:"small",text:[w.cat,w.plan&&WPLANS[w.plan]?"on "+WPLANS[w.plan].name:w.x==null?"not pinned on a plan":""].filter(Boolean).join(" · ")}),el("div",{class:"pbar"},el("div",{class:"w"+(late?" late":""),style:`width:${p}%`})));
       WSTG.forEach(([k,lab])=>{const x=stOf(w,k);const sp=stPct(x);const lt=x.due&&x.due<td&&sp<100;
         d.append(el("div",{class:"wst"},el("b",{text:lab}),el("span",{class:"small",text:[x.who?pname(x.who):"not assigned",x.due?"due "+fd(x.due):"",x.na?"not needed":x.auto?"✓ wall form checked":x.done?"✓ done":sp+"%"].filter(Boolean).join(" · ")}),lt?el("span",{class:"tag due",text:"late"}):""))});
+      d.append(el("div",{class:"small",style:"margin:4px 0;color:#8A6100",text:"ℹ The % moves when you send your daily design report: tick this wall and type the % for the stage. Uploading files alone does not change it."}));
       if(w.note)d.append(el("div",{class:"small",text:"📝 "+w.note}));
       if(!inScope(CURSCOPE,w.area))d.append(el("div",{class:"wfgap",text:"⚠ This area is not in the scope of works – check with AAT before drawing (possible extra work to bill)."}));
       d.append(wfCardBox(id,w));try{d.append(modelWallBox(id,w))}catch(e){}
@@ -5045,7 +5046,8 @@ function wfCardBox(id,w){const f=wfOf(w);const I=f.items||[],Pn=f.pts||[];const 
   }
   const bt=el("div",{class:"opts"});
   if(canWallForm())bt.append(el("button",{class:"btn",text:st?"✏️ Edit wall form":"✏️ Fill in the wall form",onclick:()=>{WFEDIT=id;WFOPEN=id;WOPEN=id;renderDesignStudio()}}));
-  if(st==="check"&&canWallCheck()){
+  if(st==="check"&&canWallCheck()&&f.by===ME&&ROLE!=="gm")bt.append(el("div",{class:"small",style:"flex-basis:100%;background:#fff7d6;color:#5a4300;border-radius:8px;padding:6px 8px",text:"You filled in or last edited this wall form yourself, so another person must check it – Miguel or AAT. (Joma checks the apprentices' forms; when Joma fills one in himself, Miguel or AAT checks it.)"}));
+  if(st==="check"&&canWallCheck()&&!(f.by===ME&&ROLE!=="gm")){
     bt.append(el("button",{class:"btn main",text:"✓ Checked – OK",onclick:async e=>{if(f.by===ME&&ROLE!=="gm"){toast("A second person must check – you filled this form in.");return}if(G.length&&!confirm(`Still missing:\n${G.join("\n")}\n\nMark as checked anyway?`))return;e.target.disabled=true;
       try{await db.collection(dcol(WP,"dwalls")).doc(id).update({form:{...f,status:"ok",checkedBy:ME,checkedAt:Date.now(),backNote:""}});toast("Checked.");renderDesignStudio()}catch(er){toast("Not saved.");e.target.disabled=false}}}),
       el("button",{class:"btn",text:"Send back",onclick:async()=>{const why=prompt("What needs fixing?");if(!why)return;
@@ -5113,7 +5115,7 @@ function wfEditor(id,w){const f=wfOf(w);const code=(w.code||"W").toUpperCase();c
     if(f.rel&&!confirm("This wall was already APPROVED FOR FABRICATION. Saving changes cancels the approval – it must be checked and approved again, and you must tell the workshop what changed. Continue?"))return;
     if(!f.rel&&f.status==="ok"&&!confirm("This wall form was already checked. Saving changes sends it back for checking. Continue?"))return;
     const nf={len:+len.value||"",ht:+ht.value||"",dwg:dwg.value.trim(),fin:FIN.get(),items:items.map(x=>({...x,code:x.code.toUpperCase()})),pts:pts.map(x=>({...x,code:x.code.toUpperCase()})),conf:CNF.get(),
-      status,updatedAt:Date.now(),by:ME,checkedBy:null,checkedAt:null,backNote:status==="check"?"":(f.backNote||""),rel:null,rels:f.rels||[],relOld:f.rel||f.relOld||null};
+      status,updatedAt:Date.now(),by:(f.by&&f.by!==ME&&canWallCheck()&&f.status==="check")?f.by:ME,edBy:ME,checkedBy:null,checkedAt:null,backNote:status==="check"?"":(f.backNote||""),rel:null,rels:f.rels||[],relOld:f.rel||f.relOld||null};
     if(status==="check"){const G=wfGaps(nf);if(G.length&&!confirm(`Still missing:\n${G.slice(0,12).join("\n")}\n\nSend for checking anyway?`))return}
     e.target.disabled=true;try{await db.collection(dcol(WP,"dwalls")).doc(id).update({form:nf});WFEDIT=null;WFOPEN=id;WOPEN=id;toast(status==="check"?"Sent to Joma for checking.":"Saved.");renderDesignStudio()}catch(er){toast("Not saved – check the connection or ask AAT for access.");e.target.disabled=false}};
   box.append(el("b",{text:`Wall form – ${code}${w.name?" · "+w.name:""}`}),
