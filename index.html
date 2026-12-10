@@ -4684,6 +4684,14 @@ function dPracticeBox(){const pr=Object.entries(PROJS).find(([,c])=>c&&!c.closed
   else b.append(el("div",{class:"small",text:"No Practice project yet. It is added automatically the next time AAT opens the Hub. It will then show here with a Practise button."}),
     "");
   return b}
+/* 10b project lead for design uploads */
+function leadBox(pid){const c=PROJS[pid]||{};const L=c.dlead||"";const canSet=["gm","head","arch"].includes(ROLE)||isFull();
+  const box=el("div",{class:"panel",style:"border-left:5px solid #c9971a"});
+  box.append(el("div",{},el("b",{text:"👤 Project lead (uploads): "}),el("span",{text:L?pname(L):"not set yet"})),
+    el("div",{class:"small",text:L?(L===ME?"You upload this project's files to the Hub. The team sends you their work; Joma checks it before you upload.":`Send your drawings, models and renders for this project to ${pname(L)}. Joma checks them, then ${pname(L).split(" ")[0]} uploads them to the Hub.`):"One person per project uploads the files. Joma checks everything before it is uploaded."}));
+  if(canSet){const sel=el("select",{class:"fin","aria-label":"Project lead"},el("option",{value:"",text:"Choose the project lead…"}),...designers().map(p=>el("option",{value:p.id,text:p.name+(p.role==="arch"?" (Project Architect)":"")})));sel.value=L;
+    box.append(el("div",{class:"opts"},sel,el("button",{class:"btn",text:"Save lead",onclick:async e=>{e.target.disabled=true;try{await db.collection("projects").doc(pid).update({dlead:sel.value,dleadAt:Date.now(),dleadBy:ME});if(PROJS[pid])PROJS[pid].dlead=sel.value;toast("Project lead saved.");renderDesignStudio()}catch(er){toast("Not saved – try again.");e.target.disabled=false}}})))}
+  return box}
 async function renderDesignStudio(){
   if(!renderDesignStudio._i){renderDesignStudio._i=1;dSub="menu"}
   const my=++RSEQ;const v=$("#view");v.replaceChildren();
@@ -4777,7 +4785,7 @@ async function renderWalls(v,my){
   if(!WPLAN||!WPLANS[WPLAN])WPLAN=(PL[0]||[])[0]||null;
   const can=canWalls();
   // plan upload
-  CURSCOPE=scopeOf(WP);v.append(scopeBox(WP));try{await loadModel(WP)}catch(e){}if(my!==RSEQ)return;v.append(modelBox(WP));
+  CURSCOPE=scopeOf(WP);try{v.append(leadBox(WP))}catch(e){}v.append(scopeBox(WP));try{await loadModel(WP)}catch(e){}if(my!==RSEQ)return;v.append(modelBox(WP));
   if(can){const up=el("details",{class:"panel grp"},el("summary",{},el("span",{class:"btn main",text:"+ Add floor plan"}),el("span",{class:"small",style:"margin-left:8px",text:PL.length?`${PL.length} uploaded – add the next one: 2nd floor, roof deck, outside…`:"start with the ground floor"})));if(!PL.length)up.open=true;
     const nm=el("input",{class:"fin",placeholder:"Name, e.g. Ground floor, 2nd floor, Outside",value:PL.length?"":"Ground floor","aria-label":"Plan name"});
     const pg=el("input",{class:"fin n",type:"number",min:"1",value:"1","aria-label":"PDF page"});
