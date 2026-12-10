@@ -1044,6 +1044,21 @@ function newSupFields(){const box=el("div",{class:"form",style:"display:none;pad
   [["contact","Contact person"],["phone","Phone / Viber"],["address","Address / branch"],["terms","Their payment terms"]].forEach(([k,ph])=>{const i=el("input",{class:"fin",placeholder:ph,"aria-label":ph});NS[k]=i;box.append(i)});
   return {box,NS,save:async name=>{await db.collection("suppliers").doc(safeId(name.toLowerCase())).set({name,contact:NS.contact.value.trim(),phone:NS.phone.value.trim(),address:NS.address.value.trim(),terms:NS.terms.value.trim(),addedAt:Date.now()})}}}
 const isNewSup=n=>{n=(n||"").trim().toLowerCase();return n&&!supNames().some(x=>x.toLowerCase()===n)};
+/* 10a PO drafts: keep half-done POs when the page redraws or reloads */
+function poDraft(root,key,opt){opt=opt||{};const K="podraft:"+P+":"+key;
+  const fields=()=>[...root.querySelectorAll("input:not([type=file]),select,textarea")].filter(e=>!e.closest("[data-nodraft]"));
+  let restoring=false;
+  const sv=()=>{if(restoring)return;root.dataset.dirty="1";try{localStorage.setItem(K,JSON.stringify({at:Date.now(),v:fields().map(e=>e.type==="checkbox"?e.checked:e.value),x:opt.extra?opt.extra():null}))}catch(e){}};
+  const clear=()=>{try{localStorage.removeItem(K)}catch(e){}delete root.dataset.dirty};
+  try{const s=JSON.parse(localStorage.getItem(K)||"null");
+    if(s&&Date.now()-s.at<14*864e5&&s.v&&s.v.some(v=>v&&v!==true)){restoring=true;if(opt.prep)opt.prep(s.x||{});const F=fields();
+      s.v.forEach((v,i)=>{const e=F[i];if(!e)return;if(e.type==="checkbox")e.checked=!!v;else e.value=v});
+      F.forEach(e=>{e.dispatchEvent(new Event("input"));e.dispatchEvent(new Event("change"))});restoring=false;root.dataset.dirty="1";
+      root.prepend(el("div",{class:"small",style:"flex-basis:100%;width:100%;background:#fff7d6;border:1px solid #e0c060;border-radius:8px;padding:6px 8px;margin-bottom:6px"},
+        el("b",{text:"📝 Your unsaved draft is back"+(opt.note?" – "+opt.note:"")+". "}),
+        el("button",{class:"btn",style:"margin-left:6px",text:"Clear draft",onclick:e=>{clear();e.target.parentNode.remove();renderBuy()}})))}}catch(e){restoring=false}
+  root.addEventListener("input",sv);root.addEventListener("change",sv);
+  return {clear}}
 function orderForm(def,onSave,label){
   const f=el("div",{class:"form oform"});const I={};
   const add=(k,ph,type,val,list)=>{const i=el("input",{class:"fin",type:type||"text",placeholder:ph,"aria-label":ph,list:list||false});i.value=val??"";I[k]=i;f.append(type==="date"?el("label",{class:"small fdate"},ph+" ",i):i);return i};
@@ -1084,7 +1099,8 @@ function orderForm(def,onSave,label){
       Object.assign(o,{supplierChanged:true,planSupplier:def.planSup,changeReason:why.value.trim()})}
     if(planned){o.planAmt=def.planAmt;o.planSupplier=o.planSupplier||def.planSup}
     if(tot&&tot.value)o.groupTotal=+tot.value;
-    e.target.disabled=true;try{if(isNewSup(o.supplier))await NSF.save(o.supplier);await onSave(o);toast(ROLE==="gm"?(changed()?"Order saved – supplier change flagged.":"Order saved – the PMs now see the delivery date."):"Sent to the AAT-Gen Manager for approval – the PO number follows in a moment.")}catch(err){toast("Not saved – try again.");e.target.disabled=false}}}));
+    e.target.disabled=true;try{if(isNewSup(o.supplier))await NSF.save(o.supplier);await onSave(o);OD.clear();toast(ROLE==="gm"?(changed()?"Order saved – supplier change flagged.":"Order saved – the PMs now see the delivery date."):"Sent to the AAT-Gen Manager for approval – the PO number follows in a moment.")}catch(err){toast("Not saved – try again.");e.target.disabled=false}}}));
+  const OD=poDraft(f,"o:"+[def.planSup||"",def.planAmt||"",def.eta||"",def.askItem?def.item||"":"",def.groupTotal?"g":""].join("|"));
   return f;
 }
 async function putOrder(id,data){const _new=!data.status;if(_new){data.group=data.group||data.ogroup||("g"+id);if(ROLE==="gm"){data.status="ordered";data.approvedOn=iso(new Date())}else data.status="pending"}data.updatedAt=Date.now();data.orderedOn=data.orderedOn||iso(new Date());data.status=data.status||"ordered";if(user&&user.id){try{data.by=await user.id()}catch(e){}}await db.collection(col("orders")).doc(id).set(data);if(_new&&!data.poNo){try{poQueue(P,data.group,id,data)}catch(e){}}}
@@ -1114,7 +1130,7 @@ function unplannedForm(){
   sup.addEventListener("input",()=>{const nw=sch.value==="__other"&&isNew();newBox.style.display=nw?"flex":"none";newHint.style.display=nw?"block":"none";crN.style.display="none"});
   pay.style.display="none";
   const urg=el("select",{class:"fin","aria-label":"How urgent"},el("option",{value:"",text:"How urgent?"}),el("option",{value:"n",text:"Normal"}),el("option",{value:"u",text:"🚨 URGENT – needed within 24 hours"}));
-  const kind=el("div",{class:"opts"});let PK=null;const pkHold=el("div",{});let KIND="";
+  const kind=el("div",{class:"opts"});let PK=null;const pkHold=el("div",{"data-nodraft":"1"});let KIND="";
   const setKind=k=>{KIND=k;kind.querySelectorAll("button").forEach(b=>b.setAttribute("aria-pressed",b.dataset.k===k?"true":"false"));pkHold.replaceChildren();PK=null;
     if(k==="plan"){PK=planPicker([]);pkHold.append(PK.box);cat.value="From the plan";cat.style.display="none";I.reason.placeholder="Note (optional) – e.g. consolidated from Crown Ace quote"}else{cat.style.display="";if(cat.value==="From the plan")cat.value="";I.reason.placeholder="Why it's needed (not in the plan)"}};
   kind.append(el("button",{class:"opt mid","data-k":"plan",text:"📋 It's for items on the plan (from a quote)",onclick:()=>setKind("plan")}),el("button",{class:"opt mid","data-k":"new",text:"➕ Something NOT on the plan",onclick:()=>setKind("new")}));
@@ -1151,11 +1167,12 @@ function unplannedForm(){
       let _po="";if(pend){try{_po=await poAuto(P,g,_G)}catch(e){_po=""}}
       if(credit&&pmSel.value==="pdc"){const c=creditOf(sup.value.trim());await db.collection("ledger").doc("pdc"+Date.now()).set({kind:"pdc",supplier:sup.value.trim(),project:P,checkNo:chkNo.value.trim(),bank:chkBank.value.trim(),pdcDate:chkDate.value,amount:Math.round(tt*100)/100,keys:[g+"|bill"],status:chkSt.value,sentOn:chkSt.value==="sent"?iso(new Date()):"",signedOn:chkSt.value==="sent"?iso(new Date()):"",note:"Entered by Purchasing with the order",createdAt:Date.now(),updatedAt:Date.now(),by:await myId()})}
       if(covers.length&&ROLE!=="gm")await db.collection("messages").doc("m"+Date.now()).set({project:P,projName:CFG.name,type:"update",to:"gm",from:ROLE,fromId:await myId(),subject:`New order ${sup.value.trim()} replaces ${covers.length} planned item${covers.length>1?"s":""}`,body:`Plan ${peso(cAmt)} → ordered ${peso(tt)} (${tt>=cAmt?"+":"-"}${peso(Math.abs(tt-cAmt))})\nPlanned items: ${covers.join(", ")}`,status:"open",replies:[],createdAt:Date.now(),updatedAt:Date.now()});
-      if(pend){const _pn=_po?` as ${_po}`:"";toast(urg.value==="u"?`Sent to the AAT-Gen Manager${_pn} as URGENT. Once approved, download the PO and send it to the supplier.`:`Sent to the AAT-Gen Manager${_pn} for approval. Once approved, download the PO and send it to the supplier.`);renderBuy();return}
-      toast(covers.length?`Order saved – ${covers.length} planned item${covers.length>1?"s":""} taken off the plan list.`:"Unplanned order saved – the PMs see it and the AAT-Gen Manager sees the cost.");BUYOPEN="b_orders";renderBuy();
+      if(pend){UD.clear();const _pn=_po?` as ${_po}`:"";toast(urg.value==="u"?`Sent to the AAT-Gen Manager${_pn} as URGENT. Once approved, download the PO and send it to the supplier.`:`Sent to the AAT-Gen Manager${_pn} for approval. Once approved, download the PO and send it to the supplier.`);renderBuy();return}
+      UD.clear();toast(covers.length?`Order saved – ${covers.length} planned item${covers.length>1?"s":""} taken off the plan list.`:"Unplanned order saved – the PMs see it and the AAT-Gen Manager sees the cost.");BUYOPEN="b_orders";renderBuy();
     }catch(e){toast("Not saved – try again.");save.disabled=false}}});
   const UDF=deliveryFields();const UQ=quotesInput();
   box.append(el("div",{class:"mini"},el("b",{text:"1. What is this order for?"})),kind,pkHold,el("div",{class:"mini",style:"margin-top:10px"},el("b",{text:"2. Order details"})),head,crN,newHint,newBox,UDF.box,UQ,el("div",{class:"small",style:"margin-top:6px",text:"Items"}),lb,el("div",{class:"form"},el("button",{class:"btn",text:"+ Add another item",onclick:addLine}),el("span",{style:"flex:1"}),totEl),save);recalc();
+  const UD=poDraft(box,"unplanned",{extra:()=>({kind:KIND,n:lines.length}),prep:x=>{if(x.kind)setKind(x.kind);while(lines.length<(x.n||1))addLine()},note:"if it was for plan items, tick them again"});
   return box;
 }
 // ---------- on-order details: plan vs ordered, and questions to Purchasing ----------
@@ -10196,7 +10213,7 @@ function refresh(what){if(isKiosk())return;acctBadge();buyBadge();headBadge();gm
   else if(tab==="sched"&&isMnt()&&(what==="visits"||what==="extras"))renderSched();
   else if(isDesign()&&!busy&&(what==="deliv"||what==="clog")&&["report","list","sched"].includes(tab)){({report:renderReport,list:renderList,sched:renderSched})[tab]();scrollTo(0,y)}
   else if(tab==="mat")renderMat();
-  else if(tab==="buy"&&!busy&&!poEdit){renderBuy();scrollTo(0,y)}
+  else if(tab==="buy"&&!busy&&!poEdit&&!document.querySelector("#view [data-dirty='1'], [data-dirty='1']")){renderBuy();scrollTo(0,y)}
   else if(tab==="acct"&&!busy){renderAcct();scrollTo(0,y)}
   else if(tab==="bill"&&what==="bill"&&!busy&&!billOpen){renderBilling();scrollTo(0,y)}
   else if(tab==="gm"&&!busy){renderGM();scrollTo(0,y)}
